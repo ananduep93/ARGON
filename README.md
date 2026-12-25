@@ -40,12 +40,14 @@ you say yes and only if its SHA-256 is the one GitHub publishes. Settings and AI
 2. `assistant/router.py` finds the commands that need no AI.
 3. `assistant/instant.py` does them.
 4. `assistant/agent.py` does everything else in a loop: look at the window, ask the model for one step, check it, do it, look again.
+   An AI on the internet may give a few steps in one answer. They are still checked and done one by one.
 5. `assistant/safety.py` checks every step before it happens.
 6. `assistant/win/uia.py` reads and works the buttons of a window, through the same Windows feature that screen readers use.
 7. `assistant/speech.py` turns your voice into words, and `assistant/hearing.py` holds the sound against every command that would work on
    this laptop. A clear fit runs, a few possible ones become buttons. Longer sentences are heard again by the Gemma model, if it is here.
 8. `assistant/brains/` holds the AI models: `ollama.py` (free, on the laptop), `cloud.py` (Gemini, and Qwen on Groq, free with
    your own key) and `claude.py` (paid, your own key).
+   When Ollama's site can't be found, `ollama.py` gets the same model from Hugging Face, pinned in `assistant/models.py`.
 9. `assistant/updates.py` finds, checks and installs new versions.
 10. `assistant/app.py` joins it all to the windows in `assistant/ui/`.
 
@@ -65,6 +67,9 @@ To publish a version: change `VERSION` in `assistant/__init__.py`, write `docs/r
 workflow on GitHub.
 
 To measure the voice and AI models, run **Try the AI models** or **Compare speech and AI models** on GitHub and read their logs.
+
+To see what is slow, press **Step times** in Settings: seconds for each kind of step, and none of your words. To see how many whole
+tasks an AI gets right, run `python tools/try_tasks.py gemma4:e4b`, or `gemini` with your own key in `GEMINI_KEY`.
 
 A good first change: add your own word to `_STEMS` in `router.py`, and a line for it in `tests/test_router.py`.
 

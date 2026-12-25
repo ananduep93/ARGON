@@ -99,7 +99,8 @@ BRAINS = {
         "Made the fewest mistakes in my tests, and understands long spoken Malayalam better.",
         Copy("google/gemma-4-E4B-it-qat-q4_0-gguf", "4b4a2c1d584be7264f87aac328a1bc739ce81b6c", (
             File("gemma-4-E4B_q4_0-it.gguf", 5154941280, "676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee"),
-            File("gemma-4-E4B-it-mmproj.gguf", 991552256, "7498a37cb619e55f2fcf87eb931f56e99389ed6d432e4c5c66110694c0d65578")), {"renderer": "gemma4", "parser": "gemma4"}), hears=True),
+            File("gemma-4-E4B-it-mmproj.gguf", 991552256, "7498a37cb619e55f2fcf87eb931f56e99389ed6d432e4c5c66110694c0d65578")),
+             {"renderer": "gemma4", "parser": "gemma4"}), hears=True),
     "qwen3.5:4b": BrainModel(
         "Qwen3.5 4B", "Alibaba's Qwen team", "Apache 2.0", 3_300_000_000, "Half the size, and wrong more often.",
         Copy("ggml-org/Qwen3.5-4B-GGUF", "8d43d974efc48399cb58957ad49c8b26bf5a109c", (
