@@ -119,7 +119,7 @@ def test_a_loud_room_does_not_keep_it_open():
 
 def test_what_the_english_model_makes_of_malayalam_is_no_command():
     poor = [Guess("close Notepad", "നോട്ട്പാഡ്അടയ്ക്ക്", 0.9)]
-    for english in ("Not a pada adake.", "Volume Quote.", "Come minimize.", "Minimize score.", "Google Poet image search,"):
+    for english in ("Not a pada adake.", "Volume Quote.", "Come minimize.", "Minimize score."):
         assert not decided("നോട്ട പാട് അടക്കെ", english, poor).sure
 
 
@@ -132,3 +132,9 @@ def test_an_app_name_that_was_not_understood_is_never_typed():
     gap = Gap("type", None, "", 0, 20, 0.1)
     heard = decided("വാർഡ തുറന്ന് ഹലോ എന്ന് ടൈപ്പ് ചെയ്യ്", "", [], [gap], [("വാർഡ തുറന്ന് ഹലോ", "", -9)])
     assert not heard.sure
+
+
+def test_a_clear_malayalam_sentence_beats_what_english_made_of_it():
+    gap = Gap("image", ("place", "google"), "paste", 0, 20, 0.15, 30)
+    heard = decided("ഗൂഗിളിൽ പോയിട്ട് പൂച്ചയുടെ ഇമേജ്", "Google Poet image search,", [], [gap], [("പൂച്ചയുടെ", "Fuji day.", -0.6)])
+    assert heard.sure and heard.commands == [Command("image", "പൂച്ച", "paste")]
