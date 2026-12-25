@@ -165,14 +165,16 @@ _TYPE = r"(?:type|taip(?:p?u)?|ടൈപ്പ്?|ടയ്പ്പ്?|ടയ
 _TYPE_LAST = re.compile(rf"(?P<words>.+?)[\s,]+(?:(?:ennu|enn|nnu|ennoru|എന്ന്|ന്ന്|എന്നു)\s+)?{_TYPE}\s*{_VERB}(?:[\s,]+(?P<rest>.+))?",
                         re.IGNORECASE | re.DOTALL)
 _TYPE_FIRST = re.compile(rf"{_TYPE}(?:\s+{_VERB}(?=[\s:,]))?[\s:,]+(?P<words>.+)", re.IGNORECASE | re.DOTALL)
-_THEN_TYPE = re.compile(r"(?P<head>.+?)(?:\s*,\s*(?:(?:and then|and|then)\s+)?|\s+(?:and then|and|then)\s+)(?P<type>type\s.+)", re.IGNORECASE | re.DOTALL)
+_THEN_TYPE = re.compile(r"(?P<head>.+?)(?:\s*,\s*(?:(?:and then|and|then)\s+)?|\s+(?:and then|and|then)\s+)(?P<type>type\s.+)",
+                        re.IGNORECASE | re.DOTALL)
 _THEN_ENTER = re.compile(r"(?P<words>.+?)[\s,]+(?:and|then|and then) (?:press|hit) enter", re.IGNORECASE | re.DOTALL)
 
 _PICTURE = r"(?:image|picture|photo|pic)s?"
 _IMAGE = re.compile(
     rf"(?:(?:go to|open) google(?: and|,)? )?(?:find|search(?: google)?(?: for)?|get|copy|google|look up) (?:me )?(?:an? |the |some )?"
     rf"(?:{_PICTURE} of (?:an? |the )?(?P<a>.+?)|(?P<b>.+?) {_PICTURE})(?: (?:on|from|in) google)?"
-    r"(?:,? (?:and )?(?P<copy>copy)(?: (?:it|one|that))?)?(?:,? (?:and )?(?P<paste>paste)(?: (?:it|one|that))?(?: (?:here|there|in here))?)?",
+    r"(?:,? (?:and )?(?P<copy>copy)(?: (?:it|one|that))?)?"
+    r"(?:,? (?:and )?(?P<paste>paste)(?: (?:it|one|that))?(?: (?:here|there|in here))?)?",
     re.IGNORECASE)
 
 
@@ -232,8 +234,12 @@ def _bare(words: str) -> str:
 def _picture(text: str) -> list[Command] | None:
     """'Find a picture of a cat, copy it and paste it here', in one of three languages."""
     if m := _IMAGE.fullmatch(text):
-        return [Command("image", _bare(m["a"] or m["b"]), "paste" if m["paste"] else "copy" if m["copy"] or text.lower().startswith("copy")
-                        else "show")]
+        copy = m["copy"] or text.lower().startswith("copy")
+        return [Command("image", _bare(m["a"] or m["b"]), "paste" if m["paste"] else "copy" if copy else "show")]
+    for m in _HAVING_OPENED.finditer(text) if (opened := _HAVING_OPENED.search(text)) else _JOIN.finditer(text):
+        before = parse(text[:m.start()] + (" open" if opened else ""))  # "chrome thurannu ...", "open notepad and ..."
+        if before and all(c.kind == "open" for c in before) and (after := _picture(text[m.end():])):
+            return after if _place(before[0].value) == "google" else [*before, *after]
     words = [w.strip(".,!?-") for w in text.split()]
     meanings = [_meaning(w) for w in words]
     if "image" not in meanings or not {"copy", "paste", "search"} & set(meanings) or "type" in meanings:
@@ -266,8 +272,9 @@ def _place(word: str) -> str | None:
 
 _ENGLISH_WORDS = {"open", "search", "play", "music", "song", "volume", "sound", "up", "down", "next", "time", "screenshot",
                   "file", "folder", "battery", "charge", "mute", "pause", "stop", "do", "minimize", "minimise", "maximize", "maximise",
-                  "restore", "close", "switch", "scroll", "type", "copy", "paste", "tab", "new", "window", "enter", "undo", "redo", "cut",
-                  "all", "back", "refresh", "image", "picture", "photo", "photos", "pictures", "here", "press", "select", "previous"}
+                  "restore", "close", "switch", "scroll", "type", "copy", "paste", "tab", "new", "window", "enter", "undo", "redo",
+                  "cut", "all", "back", "refresh", "image", "picture", "photo", "photos", "pictures", "here", "press", "select",
+                  "previous"}
 
 
 def _is_manglish(text: str) -> bool:

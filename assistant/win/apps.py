@@ -35,6 +35,29 @@ def open_page(address: str, browser: str = "") -> None:
     os.startfile(address)
 
 
+def default_browser() -> str:
+    """The program file of the browser that opens web links, such as chrome.exe."""
+    import winreg
+    choice = r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice"
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, choice) as place:
+            code = winreg.QueryValueEx(place, "ProgId")[0].lower()
+    except OSError:
+        return ""
+    return next((program for start, program in (("chrome", "chrome.exe"), ("msedge", "msedge.exe"), ("brave", "brave.exe"),
+                                                ("firefox", "firefox.exe")) if code.startswith(start)), "")
+
+
+def open_new_window(address: str, browser: str = "") -> None:
+    """A web page in a window of its own, so the user's tabs stay as they are."""
+    browser = browser or default_browser()
+    if browser:
+        result = ctypes.windll.shell32.ShellExecuteW(None, "open", browser, f'--new-window "{address}"', None, 1)
+        if result > 32:
+            return
+    os.startfile(address)
+
+
 def open_path(path: Path) -> None:
     os.startfile(path)
 

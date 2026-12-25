@@ -19,11 +19,13 @@ ROLES = {
     50011: "menu item", 50013: "radio button", 50015: "slider", 50019: "tab", 50024: "tree item", 50029: "row",
     50030: "document", 50031: "button", 50035: "column",
 }
-TEXT, DOCUMENT = 50020, 50030
+TEXT, DOCUMENT, IMAGE = 50020, 50030, 50006
+WRITABLE = {50003, 50004, 50025, 50026, 50029, 50033}  # kinds of control that can be a text box when they aren't read-only
 NAME, TYPE, RECT, OFFSCREEN, FOCUS, FOCUSABLE = 30005, 30003, 30001, 30022, 30008, 30009
 PASSWORD, HELP, VALUE, READONLY, TOGGLE, ENABLED, CAN_TOGGLE = 30019, 30013, 30045, 30046, 30086, 30010, 30041
 INVOKE, SELECT, TOGGLES, EXPAND, TEXTS = 10000, 10010, 10015, 10005, 10014
 MOST = 400
+BROWSERS = {"chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe", "arc.exe"}
 
 
 class Reader:
@@ -77,8 +79,7 @@ class Reader:
             password, read_only = bool(get(PASSWORD)), get(READONLY) is True
             can_type = kind == 50004 and not read_only
             if kind == DOCUMENT:  # Notepad's page can be typed in, a web page can't
-                can_type = not read_only and bool(get(FOCUSABLE)) and "chrome" not in screen.process.lower()\
-                    and screen.process.lower() not in ("msedge.exe", "firefox.exe", "brave.exe", "opera.exe")
+                can_type = not read_only and bool(get(FOCUSABLE)) and screen.process.lower() not in BROWSERS
                 if not can_type:
                     continue
             value = "" if password else (get(VALUE) or "")
@@ -100,6 +101,47 @@ class Reader:
             return pattern.QueryInterface(UIA.IUIAutomationTextPattern).DocumentRange.GetText(2000) if pattern else ""
         except comtypes.COMError:
             return ""
+
+    def focused(self) -> Element | None:
+        """The control that the next key would go to. None when Windows can't say."""
+        try:
+            item = self.api.GetFocusedElementBuildCache(self._cache)
+        except (comtypes.COMError, ValueError):
+            return None
+        if not item:
+            return None
+        get = item.GetCachedPropertyValue
+        kind, password, value = get(TYPE), bool(get(PASSWORD)), get(VALUE) or ""
+        can_type = kind in WRITABLE and get(READONLY) is False or kind == 50004 and get(READONLY) is not True
+        if kind == DOCUMENT:  # a page in Word or Notepad, but not a web page, where letters are the site's shortcuts
+            can_type = get(READONLY) is not True and windows.program(windows.in_use()).lower() not in BROWSERS
+        left, top, width, height = get(RECT) or (0, 0, 0, 0)
+        return Element(0, ROLES.get(kind, "other"), (get(NAME) or "").strip(), "" if password else str(value),
+                       (int(left), int(top), int(left + width), int(top + height)), password, True, can_type, "",
+                       (get(HELP) or "").strip(), item)
+
+    def pictures(self, hwnd: int) -> list[Element]:
+        """The pictures on a page, in the page's own order."""
+        try:
+            wanted = self.api.CreateAndCondition(self.api.CreatePropertyCondition(TYPE, IMAGE),
+                                                 self.api.CreatePropertyCondition(OFFSCREEN, False))
+            found = self.api.ElementFromHandle(hwnd).FindAllBuildCache(UIA.TreeScope_Descendants, wanted, self._cache)
+        except comtypes.COMError:
+            return []
+        made = []
+        for i in range(min(found.Length, MOST)):
+            item = found.GetElement(i)
+            left, top, width, height = item.GetCachedPropertyValue(RECT) or (0, 0, 0, 0)
+            made.append(Element(0, "image", (item.GetCachedPropertyValue(NAME) or "").strip(), "",
+                                (int(left), int(top), int(left + width), int(top + height)), handle=item))
+        return made
+
+    def menu(self, hwnd: int) -> list[Element]:
+        """What stands in the menu that is open over this window."""
+        screen, pid = Screen("", ""), windows.process_id(hwnd)
+        for window in [w for w in windows.all_windows() if w != hwnd and windows.process_id(w) == pid and not windows.title(w)][:3]:
+            self._read_into(screen, window)
+        return [e for e in screen.elements if e.role == "menu item"]
 
     def still_there(self, element: Element) -> bool:
         """The control may have changed while the user was reading the question."""

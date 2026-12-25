@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from assistant.instant import Instant, find_files
+from assistant.instant import Instant, find_files, window_fits
 from assistant.router import parse
 
 
@@ -23,6 +23,36 @@ class PretendHands:
 
     def battery(self):
         return "Battery is at 80%."
+
+    # What the user's own window answers. problems = {"type": "no box"} makes one of these go wrong.
+    problems: dict = {}
+    harmless = True
+
+    def _note(self, name, *what):
+        self.did.append((name, *what))
+        return self.problems.get(name, "")
+
+    def wait_open(self, name):
+        self.did.append(("wait_open", name))
+        return "wait_open" not in self.problems
+
+    def window(self, way, name=""):
+        return self._note("window", way, name)
+
+    def key(self, keys):
+        return self._note("key", keys)
+
+    def type(self, text, patience=0.5):
+        return self._note("type", text)
+
+    def scroll(self, way):
+        return self._note("scroll", way)
+
+    def enter_is_harmless(self):
+        return self.harmless
+
+    def copy_picture(self, address, browser, paste, tell):
+        return "Tabby cat", self._note("copy_picture", address, browser, paste)
 
 
 def do(said, hands=None):
@@ -80,3 +110,74 @@ def test_files(tmp_path):
     assert did == [] and [c[0] for c in outcome.choices] == ["setup.exe"]
     outcome.choices[0][1]()
     assert did == [("open_path", tmp_path / "downloads")]
+
+
+CATS = "https://www.google.com/search?udm=2&q="
+
+
+@pytest.mark.parametrize(("said", "did"), [
+    ("minimize", [("window", "minimize", "")]),
+    ("ഇത് മിനിമൈസ് ചെയ്യൂ", [("window", "minimize", "")]),
+    ("chrome minimize cheyyu", [("window", "minimize", "Google Chrome")]),
+    ("ക്രോം അടയ്ക്കൂ", [("window", "close", "Google Chrome")]),
+    ("open cloud", [("open_page", "https://claude.ai", "")]),
+    ("ക്ലൗഡ് ഓപ്പൺ ആക്കൂ", [("open_page", "https://claude.ai", "")]),
+    ("type hello Arun, I am late", [("type", "hello Arun, I am late")]),
+    ("open notepad and type hello", [("open_id", "np!App"), ("wait_open", "Notepad"), ("type", "hello")]),
+    ("നോട്ട്പാഡ് തുറന്ന് ഹലോ എന്ന് ടൈപ്പ് ചെയ്യൂ", [("open_id", "np!App"), ("wait_open", "Notepad"), ("type", "ഹലോ")]),
+    ("copy cheyyu", [("key", "ctrl+c")]), ("പേസ്റ്റ് ചെയ്യൂ", [("key", "ctrl+v")]),
+    ("select all and copy", [("key", "ctrl+a"), ("key", "ctrl+c")]),
+    ("puthiya tab edukku", [("key", "ctrl+t")]), ("scroll down", [("scroll", "down")]),
+    ("open chrome and search sql joins", [("open_page", "https://www.google.com/search?q=sql+joins", "chrome.exe")]),
+    ("find an image of a cat, copy it and paste it here", [("copy_picture", CATS + "cat", "", True)]),
+    ("ഗൂഗിളിൽ പോയി പൂച്ചയുടെ ഇമേജ് സെർച്ച് ചെയ്ത് കോപ്പി ചെയ്ത് ഇവിടെ പേസ്റ്റ് ചെയ്യൂ",
+     [("copy_picture", CATS + "%E0%B4%AA%E0%B5%82%E0%B4%9A%E0%B5%8D%E0%B4%9A", "", True)]),
+    ("chrome thurannu cat image search cheyyu", [("open_page", CATS + "cat", "chrome.exe")]),
+])
+def test_works_the_window_in_front(said, did):
+    assert do(said)[1] == did
+
+
+def test_the_picked_picture_is_named():
+    assert do("find an image of a cat, copy it and paste it here")[0].message == "Copied “Tabby cat” and pasted it here."
+
+
+def test_enter_asks_when_it_could_send_something():
+    hands = PretendHands()
+    hands.harmless = False
+    outcome, did = do("type I am late and press enter", hands)
+    assert did == [("type", "I am late")] and "press it?" in outcome.message
+    outcome.choices[0][1]()
+    assert did[-1] == ("key", "enter")
+    assert do("type sql joins and press enter")[1] == [("type", "sql joins"), ("key", "enter")]
+
+
+def test_one_problem_stops_the_rest():
+    hands = PretendHands()
+    hands.problems = {"type": "There is no text box."}
+    outcome, did = do("type hello and press enter", hands)
+    assert did == [("type", "hello")] and outcome.message == "There is no text box."
+    hands = PretendHands()
+    hands.problems = {"wait_open": True}
+    outcome, did = do("open notepad and type hello", hands)
+    assert did[-1] == ("wait_open", "Notepad") and "didn't come up" in outcome.message
+
+
+def test_switching_to_an_app_that_is_closed_opens_it():
+    hands = PretendHands()
+    hands.problems = {"window": "Spotify isn't open."}
+    assert do("switch to spotify", hands)[1] == [("window", "switch", "Spotify"), ("open_id", "spot!Spotify")]
+    outcome, _ = do("close spotify", hands)
+    assert outcome.message == "Spotify isn't open."
+
+
+@pytest.mark.parametrize(("name", "title", "program", "fits"), [
+    ("Google Chrome", "InfinityKit - Google Chrome", "chrome.exe", True), ("Notepad", "*hello - Notepad", "Notepad.exe", True),
+    ("Claude", "Claude", "claude.exe", True), ("Visual Studio Code", "app.py - argon - Visual Studio Code", "Code.exe", True),
+    ("WhatsApp", "WhatsApp", "ApplicationFrameHost.exe", True), ("File Explorer", "Downloads", "explorer.exe", True),
+    ("Word", "Notes - Notepad", "Notepad.exe", False), ("Spotify", "Chill Mix", "Spotify.exe", True),
+    ("Paint", "Painting ideas - Google Chrome", "chrome.exe", False),
+    ("YouTube", "sql joins - YouTube - Google Chrome", "chrome.exe", True),
+])
+def test_finds_the_window_a_name_means(name, title, program, fits):
+    assert window_fits(name, title, program) is fits
