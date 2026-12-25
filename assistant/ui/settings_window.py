@@ -214,10 +214,11 @@ class SettingsWindow(QWidget):
             facts = f"{p.note} {kept} may keep what is sent and use it to improve AI models."
             self._service(code, p.title, facts, p.key_page, check_key)
         self._service("claude", "Claude", "Not free: every step costs money on your own Anthropic key.", CLAUDE_PAGE, check_key)
-        self.cloud_voice = QCheckBox("Let Gemini listen too, when I talk. My recording goes to Google. Best for Malayalam mixed "
-                                     "with English.")
+        self.cloud_voice = QCheckBox("Let Gemini listen too, when I talk")
         self.cloud_voice.setChecked(settings.cloud_voice)
         self.body.addWidget(self.cloud_voice)
+        self.body.addWidget(label("For long sentences and Malayalam mixed with English. Known commands stay on the laptop. Other "
+                                  "recordings go to Google, with the names of your apps, and need the Gemini key above.", "soft"))
 
         self._section("Start and updates", "")
         self.start = QCheckBox("Start with Windows, quietly in the tray")

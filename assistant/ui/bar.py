@@ -108,6 +108,7 @@ class Bar(QWidget):
         QHBoxLayout(self.buttons).setContentsMargins(0, 4, 0, 0)
         for part in (self.step, self.why, self.answer, self.buttons, self.cloud):
             body.addWidget(part)
+        self.cloud.hide()
         self.face_ask()
 
     # --- the five faces ---
