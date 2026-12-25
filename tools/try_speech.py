@@ -12,8 +12,15 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+BROWSERS = ["Google Chrome", "Microsoft Edge"]
+
+from try_commands import APPS  # noqa: E402
 
 from assistant import models  # noqa: E402
+from assistant.hearing import english, sentences, tidy  # noqa: E402
+from assistant.instant import SITES, Instant  # noqa: E402
 from assistant.router import parse  # noqa: E402
 from assistant.speech import RATE, Listener  # noqa: E402
 
@@ -39,6 +46,19 @@ def clean(text):
     return "".join(c for c in text.lower() if c.isalnum() or c == " " or "\u0d00" <= c <= "\u0d7f").split()
 
 
+class Hands:
+    apps = dict.fromkeys(APPS, "id")
+
+
+def same(command, wish):
+    """Compare what would happen, not how it was worded."""
+    instant = Instant(Hands(), {"InfinityKit": "https://www.infinitykit.online"})
+
+    def plan(words):
+        return [(c.kind, instant.target(c.value) if c.kind == "open" else c.value, c.place) for c in parse(words) or ()]
+    return plan(command) == plan(wish) != []
+
+
 def main():
     listener = Listener()
     for language, model in models.SPEECH.items():
@@ -55,22 +75,29 @@ def main():
 
 
 def measure(listener, language, kind, files):
-    words = letters = wrong_words = wrong_letters = understood = 0
+    words = letters = wrong_words = wrong_letters = understood = offered = 0
+    book = {"ml": sentences, "en": english}[language](APPS, ["InfinityKit", *SITES], BROWSERS)
     for path in files:
         wanted, sound = clean(path.with_suffix(".txt").read_text("utf-8")), load(path)
         started = time.monotonic()
-        heard = listener.words(sound, language)
+        result = listener.hear(sound, language, book)
+        heard = result.raw
         took = time.monotonic() - started
         got = clean(heard)
         words, letters = words + len(wanted), letters + len(" ".join(wanted))
         wrong_words += distance(wanted, got)
         wrong_letters += distance(" ".join(wanted), " ".join(got))
-        understood += parse(heard) is not None and parse(heard) == parse(path.with_suffix(".txt").read_text("utf-8"))
-        print(f"{path.stem} {len(sound) / RATE:.1f}s in {took:.1f}s | {heard} | command: {parse(heard)}", flush=True)
+        wish = path.with_suffix(".txt").read_text("utf-8")
+        wish = book.get(tidy(wish), wish)
+        does = result.text if result.sure or not result.choices else ""
+        understood += (right := bool(does) and same(does, wish))
+        offered += not right and any(same(c, wish) for c in result.choices)
+        print(f"{path.stem} {len(sound) / RATE:.1f}s, {took:.1f}s | {heard} | does: {does or '?'} | asks: {result.choices}",
+              flush=True)
     if files:
         print(f"== {language} {kind}: {len(files)} clips, {100 * wrong_words / words:.0f}% of words and "
               f"{100 * wrong_letters / letters:.0f}% of letters wrong"
-              + (f", {understood} understood as the same command" if kind == "command" else ""))
+              + (f", {understood} done right at once, {offered} right among the choices" if kind == "command" else ""))
 
 
 if __name__ == "__main__":
