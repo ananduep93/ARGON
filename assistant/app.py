@@ -16,7 +16,7 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
 from . import APP_NAME, VERSION, models, updates
-from .agent import Agent, Talk
+from .agent import Agent, Talk, spoken_note
 from .brains import BrainError, ollama
 from .brains.cloud import PROVIDERS, Careful, Gemini, OpenRouter
 from .instant import Instant
@@ -299,12 +299,7 @@ class Assistant(QObject):
         return result.message, [], True
 
     def _spoken_note(self, text: str) -> str:
-        """Speech gets names wrong, so the model may repair them, but only from names that are really here."""
-        if text != self.spoken:
-            return ""
-        names = ", ".join([*self.instant.my_sites, *sorted(self.hands.apps)][:80])
-        return ("(The task was spoken and written down by a speech model, so words can be misheard and English names can be in "
-                f"Malayalam letters. Names on this laptop: {names}. If you can't tell what was meant, use ask.)")
+        return spoken_note([*self.instant.my_sites, *sorted(self.hands.apps)]) if text == self.spoken else ""
 
     def _show_working(self) -> None:
         self.frame.appear()

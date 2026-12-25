@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from assistant.actions import SCHEMA, Action, BadAnswer  # noqa: E402
-from assistant.agent import RULES, Agent  # noqa: E402
+from assistant.agent import RULES, Agent, spoken_note  # noqa: E402
 from assistant.brains.ollama import Ollama  # noqa: E402
 from assistant.screen import Element, Screen  # noqa: E402
 
@@ -78,6 +78,21 @@ JOBS = [
     ("യൂട്യൂബിൽ എസ്ക്യുഎൽ ജോയിൻസ് വീഡിയോ കാണിക്കൂ", ["Open youtube.com: ok"], YOUTUBE, [("type", 4, None)]),
 ]
 
+# What the Malayalam speech model really wrote for spoken requests (see compare_speech.py), and the right first step.
+APPS = ["InfinityKit", "Calculator", "Google Chrome", "Microsoft Edge", "Notepad", "Paint", "Settings", "Spotify", "Steam",
+        "Visual Studio Code", "WhatsApp"]
+SPOKEN = [
+    ("വാട്സാപ്പില ആരുന്നിലും ഞാൻ ലേറ്റ് ആകുംന്ന് മെസേജ് അയക്ക്", [], DESKTOP, [("open_app", None, "whatsapp")]),
+    ("വാട്സാപ്പില ആരുന്നിലും ഞാൻ ലേറ്റ് ആകുംന്ന് മെസേജ് അയക്ക്", ["Open WhatsApp: ok"], chat(), [("click", 3, None), ("ask", None, None)]),
+    ("നോറ്റപ്പാട് തുറന്ന് ഹലോ എന്ന് ടയപ്പ് ചെയ്", [], DESKTOP, [("open_app", None, "notepad")]),
+    ("ബോട്ട് പാർഡ് തുറന്ന് ഹലോ എന്ന് ടൈപ്പ് ചെയ്യ", ["Open Notepad: ok"], NOTEPAD, [("type", 3, "hello|ഹലോ")]),
+    ("യൂട്യൂബിലെസ് ക്യൂവൽ ജോയിൻസ് സർച്ച് ചെയ്യ", [], DESKTOP, [("open_site", None, "youtube"), ("open_app", None, "youtube")]),
+    ("യൂട്യൂബിലെസ് ക്യൂവൽ ജോയിൻസ് സർച്ച് ചെയ്യ", ["Open youtube.com: ok"], YOUTUBE, [("type", 4, "sql|എസ്")]),
+    ("ബൂ ഡൂത്ത് ഓൺ ആക്ക്", [], DESKTOP, [("open_app", None, "settings")]),
+    ("ക്രോം തുറന്ന് ഇൻപിനിട്ട കിട്ട് എടുക്ക്", ["Open Google Chrome: ok"], browser("New Tab"),
+     [("open_site", None, "infinitykit"), ("open_app", None, "infinitykit"), ("type", 3, "infinitykit")]),
+]
+
 
 def right(action, wanted):
     kind, target, text = wanted
@@ -86,11 +101,12 @@ def right(action, wanted):
 
 
 def main():
-    brain = Ollama(sys.argv[1] if len(sys.argv) > 1 else "qwen3.5:4b")
-    good, times = 0, []
-    for request, steps, screen, wanted in JOBS:
-        started = time.monotonic()
-        raw = brain.answer(RULES, Agent(brain, None, None)._message(request, steps, screen), SCHEMA)
+    brain = Ollama(sys.argv[1] if len(sys.argv) > 1 else "qwen3.5:4b", keep_minutes=30)
+    good, times = {"typed": 0, "spoken": 0}, []
+    for kind, (request, steps, screen, wanted) in [("typed", j) for j in JOBS] + [("spoken", j) for j in SPOKEN]:
+        started, agent = time.monotonic(), Agent(brain, None, None)
+        agent._note = "\n" + spoken_note(APPS) if kind == "spoken" else ""
+        raw = brain.answer(RULES, agent._message(request, steps, screen), SCHEMA)
         times.append(time.monotonic() - started)
         try:
             action = Action.from_json(raw)
@@ -98,9 +114,10 @@ def main():
             shown = json.dumps([action.kind, action.target, action.text], ensure_ascii=False)
         except BadAnswer as error:
             ok, shown = False, f"{error}: {raw[:120]}"
-        good += ok
+        good[kind] += ok
         print("PASS" if ok else "MISS", f"{times[-1]:5.1f}s", request, "->", shown, flush=True)
-    print(f"\n{good} of {len(JOBS)} right, middle time {sorted(times)[len(times) // 2]:.1f}s")
+    print(f"\n{good['typed']} of {len(JOBS)} typed and {good['spoken']} of {len(SPOKEN)} spoken right, "
+          f"middle time {sorted(times)[len(times) // 2]:.1f}s")
 
 
 if __name__ == "__main__":

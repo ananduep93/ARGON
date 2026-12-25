@@ -62,7 +62,7 @@ def prepare(sound: np.ndarray) -> np.ndarray | None:
 
 
 # How well a sentence we know must fit the sound, per letter (see hearing.py), to be believed or to be offered.
-SURE, MAYBE, APART = 0.25, 0.9, 0.12
+SURE, MAYBE, APART = 0.6, 1.0, 0.4  # set on 121 clips, where nothing wrong was believed below 0.67
 
 
 @dataclass
