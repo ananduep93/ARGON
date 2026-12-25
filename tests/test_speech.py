@@ -134,6 +134,12 @@ def test_an_app_name_that_was_not_understood_is_never_typed():
     assert not heard.sure
 
 
+def test_english_words_to_type_are_written_in_english_letters():
+    gap = Gap("type", None, "", 0, 9, 0.2, None, True)
+    assert fill(gap, ("യ് ആം ലേറ്ററ് ദഡേ", "I am late today.", -0.12)) == [Command("type", "I am late today")]
+    assert fill(gap, ("നാളെ വരാം", "Nali very", -0.1)) == [Command("type", "നാളെ വരാം")]
+
+
 def test_music_in_the_background_does_not_keep_it_open():
     music = np.sin(np.arange(RATE * 8) * 0.2).astype(np.float32) * 0.006  # begins with the recording, about 18 dB under the voice
     state, when = heard_until(Ending(), talking((0, 0.3), (1, 1.5), (0, 6.2)) * 1.5 + music)

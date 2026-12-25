@@ -305,7 +305,9 @@ def is_english(malayalam: str, english: str, sureness: float) -> bool:
 def fill(gap: Gap, words: tuple[str, str, float]) -> list[Command] | None:
     """The commands of a sentence with free words in it."""
     known = next((word for word, ways in WORDS.items() if any(tidy(words[0]) == tidy(way) for way in ways.split("|"))), "")
-    said = known or (re.sub(r"[.?!,]+$", "", words[1]).strip() if is_english(*words) else words[0].lstrip(" ്").strip())
+    clear_words = gap.kind == "type" and words[2] > -0.25 and len(words[1].split()) > 2 and closeness(*words[:2]) >= 0.5
+    in_letters = clear_words or is_english(*words)
+    said = known or (re.sub(r"[.?!,]+$", "", words[1]).strip() if in_letters else words[0].lstrip(" ്").strip())
     if not said:
         return None
     if gap.kind != "type":  # in a search, English words are better in English letters

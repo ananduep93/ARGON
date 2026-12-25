@@ -173,9 +173,14 @@ def test_copies_a_picture_and_pastes_it_where_the_user_was(say, chrome, chat, ga
 
 
 def test_real_pages_of_pictures(say, laptop, chrome, chat):
-    """Google refuses computers in a data centre, such as this one, so here the picture comes from Bing."""
-    windows.show(chat.window)
-    chat.put_cursor("Page")
-    outcome = say("open chrome and find an image of a cat, copy it and paste it here")
-    print("   ", outcome.message, chat.state()["pasted"])
+    """Google refuses computers in a data centre, such as this one, so here the picture comes from Bing.
+    Bing sometimes asks such a computer to wait too, so there is a second try."""
+    for picture in ("a cat", "a mountain"):
+        windows.show(chat.window)
+        chat.put_cursor("Page")
+        outcome = say(f"open chrome and find an image of {picture}, copy it and paste it here")
+        print("   ", outcome.message, chat.state()["pasted"])
+        if chat.state()["pasted"]:
+            break
+        print("    The page:", laptop.reader.read(windows.in_use()).describe()[:1500])
     assert outcome.ok and chat.state()["pasted"]
