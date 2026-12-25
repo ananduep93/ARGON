@@ -173,10 +173,9 @@ class SettingsWindow(QWidget):
             "Opening apps, searching, volume and screenshots work now, with no download. Press Ctrl + Alt + Space "
             "anywhere to start.", "soft"))
 
-        brain = BRAINS[settings.laptop_model]
         self._section("Multi-step tasks",
-                      "Clicking and typing inside apps needs an AI model. This one is free and runs on your laptop, so "
-                      "nothing you ask leaves it.")
+                      "Clicking and typing inside apps needs an AI model. These are free and run on your laptop, so "
+                      "nothing you ask leaves it. One is enough. With both here, the first is used.")
         engine = QHBoxLayout()
         self.engine_note = label("", "soft")
         self.engine_button = button("Get Ollama", "", self._engine_pressed)
@@ -186,26 +185,29 @@ class SettingsWindow(QWidget):
         engine.addLayout(engine_words, 1)
         engine.addWidget(self.engine_button)
         self.body.addLayout(engine)
-        self.rows = [Row(brain.title, f"{readable(brain.size)}. By {brain.maker}, {brain.licence} licence.", jobs["brain"])]
-        self.body.addWidget(self.rows[0])
+        self.brains = [Row(b.title, f"{b.note} {readable(b.size)}. By {b.maker}, {b.licence} licence.", jobs[name])
+                       for name, b in BRAINS.items()]
+        for row in self.brains:
+            self.body.addWidget(row)
 
         self._section("Voice", "The microphone is open only while you hold Ctrl + Alt + Space or the talk button. These two "
                                "models turn your voice into words on this laptop.")
         self.voice = QCheckBox("Let me talk instead of typing")
         self.voice.setChecked(settings.voice)
         self.body.addWidget(self.voice)
+        self.ears: dict[str, Row] = {}
         notes = {"en": "", "ml": " It knows your app names, and it asks when it isn't sure."}
         for code, speech in SPEECH.items():
             facts = f"{readable(speech.size)}. By {speech.maker}, {speech.licence} licence.{notes[code]}"
             row = Row(speech.title, facts, jobs[code])
-            self.rows.append(row)
+            self.ears[code] = row
             self.body.addWidget(row)
 
         self._section("Which AI chooses the steps", "The one on your laptop is private. The others are on the internet and need "
                       "your own key. They get your request, the words in the window in front and sometimes a picture of it. "
                       "Windows with a password, bank or card box are never sent. When a free limit or the internet runs out, the "
                       "one on your laptop goes on.")
-        self.on_laptop = QRadioButton(f"{brain.title}, on this laptop")
+        self.on_laptop = QRadioButton("The one on this laptop")
         self.on_laptop.setChecked(True)
         self.body.addWidget(self.on_laptop)
         self.services: dict[str, Service] = {}
@@ -282,10 +284,11 @@ class SettingsWindow(QWidget):
         }[state])
         self.engine_button.setText({"running": "Ready", "stopped": "Start it", "missing": "Get Ollama"}[state])
         self.engine_button.setEnabled(state != "running")
-        for row in self.rows:
+        for row in (*self.brains, *self.ears.values()):
             row.refresh()
         if state != "running":
-            self.rows[0].button.setEnabled(False)
+            for row in self.brains:
+                row.button.setEnabled(False)
 
     def _engine_pressed(self) -> None:
         if self._ollama_state() == "stopped":
@@ -306,8 +309,8 @@ class SettingsWindow(QWidget):
         for code in needed:
             if not self.services[code].key.text().strip() and not self._get_key(code):
                 problem = f"{self.services[code].choice.text()} needs your key first. Paste it above, or choose the one on your laptop."
-        has_speech = any(row.job.is_ready() for row in self.rows[1:])
-        if not problem and self.voice.isChecked() and not has_speech and not self.cloud_voice.isChecked():
+        ready = [code for code, row in self.ears.items() if row.job.is_ready()]
+        if not problem and self.voice.isChecked() and not ready and not self.cloud_voice.isChecked():
             problem = "Talking needs one of the two speech models. Download one, or switch it off."
         self.problem.setText(problem)
         self.problem.setVisible(bool(problem))
@@ -322,7 +325,6 @@ class SettingsWindow(QWidget):
         s.brain, s.cloud_voice = self.brain, self.cloud_voice.isChecked()
         s.voice, s.start_with_windows, s.set_up = self.voice.isChecked(), self.start.isChecked(), True
         s.look_for_updates = self.updates.isChecked()
-        ready = [code for code, row in zip(SPEECH, self.rows[1:], strict=True) if row.job.is_ready()]
         if s.voice and ready and not s.cloud_voice and s.voice_language not in ready:
             s.voice_language = ready[0]
         s.save()

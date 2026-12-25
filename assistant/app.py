@@ -309,7 +309,7 @@ class Assistant(QObject):
         self._hide_from_pictures(self.bar)
 
     def _brain(self):
-        code, here = self.settings.brain, ollama.Ollama(self.settings.laptop_model)
+        code, here = self.settings.brain, ollama.best(list(models.BRAINS))
         if code == "laptop":
             if not here.is_running():
                 raise BrainError("That needs the AI model, and Ollama isn't running. Open Settings to set it up.")
@@ -374,13 +374,13 @@ class Assistant(QObject):
 
     def open_settings(self) -> None:
         if self.window is None:
-            brain = ollama.Ollama(self.settings.laptop_model)
-            jobs = {"brain": self._job(brain.has_model, lambda p, c: brain.download(p, c))}
+            brains = {name: ollama.Ollama(name) for name in models.BRAINS}
+            jobs = {name: self._job(brain.has_model, brain.download) for name, brain in brains.items()}
             for code, speech in models.SPEECH.items():
                 jobs[code] = self._job(lambda s=speech: s.ready, lambda p, c, s=speech: models.download(s, p, c))
             self.window = SettingsWindow(
                 self.settings, jobs,
-                lambda: "running" if brain.is_running() else "stopped" if ollama.installed_program() else "missing",
+                lambda: "running" if ollama.Ollama("").is_running() else "stopped" if ollama.installed_program() else "missing",
                 ollama.start, api_key, set_api_key, lambda: self.check_updates(asked=True), self._check_key)
             self.window.saved.connect(self._settings_saved)
         self.bar.hide()

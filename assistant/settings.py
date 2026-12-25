@@ -20,7 +20,6 @@ class Settings:
     set_up: bool = False
     brain: str = "laptop"  # "laptop", "gemini", "groq" or "claude"
     cloud_voice: bool = False  # sends recordings to Google; needs the Gemini key
-    laptop_model: str = "qwen3.5:4b"
     voice: bool = False  # the microphone is never opened while this is off
     voice_language: str = "en"  # "en" or "ml"
     start_with_windows: bool = False

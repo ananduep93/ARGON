@@ -43,11 +43,7 @@ class Ollama:
             return False
 
     def has_model(self) -> bool:
-        try:
-            with urllib.request.urlopen(self.address + "/api/tags", timeout=5) as reply:
-                return any(m.get("name") == self.model for m in json.load(reply).get("models", []))
-        except (OSError, ValueError):
-            return False
+        return self.model in on_this_laptop(self.address)
 
     def download(self, progress: Callable[[int, int], None], cancelled: Callable[[], bool] = lambda: False) -> None:
         """Get the model. Ollama checks the files itself, and picks up a broken download where it left off."""
@@ -82,6 +78,21 @@ class Ollama:
             raise BrainError("The AI model took too long to answer, so I stopped.") from error
         except OSError as error:
             raise BrainError("Ollama isn't running, so multi-step tasks can't work. Open Settings to start it.") from error
+
+
+def on_this_laptop(address: str = ADDRESS) -> set[str]:
+    """The names of the models Ollama already has."""
+    try:
+        with urllib.request.urlopen(address + "/api/tags", timeout=5) as reply:
+            return {str(m.get("name")) for m in json.load(reply).get("models", [])}
+    except (OSError, ValueError):
+        return set()
+
+
+def best(wanted: list[str], address: str = ADDRESS) -> Ollama:
+    """The first of these models that is on the laptop, or the first one when none is."""
+    have = on_this_laptop(address)
+    return Ollama(next((name for name in wanted if name in have), wanted[0]), address=address)
 
 
 def installed_program() -> Path | None:
