@@ -25,6 +25,7 @@ from .router import parse
 from .settings import Settings, api_key, folder, set_api_key
 from .speech import RATE, Heard, Listener, Microphone, prepare
 from .stopper import Stopper
+from .times import Times
 from .ui.bar import Bar
 from .ui.frame import Frame
 from .ui.look import icon
@@ -104,6 +105,7 @@ class Assistant(QObject):
         n.update_ready.connect(self._install_update)
         n.update_progress.connect(lambda percent: self.bar.face_work(f"Downloading the update, {percent}%", can_stop=False))
         self._offer = None
+        self._clouds, self.times = {}, Times()
 
         self.tray = QSystemTrayIcon(icon(), self)
         self.tray.setToolTip(f"{APP_NAME}: Ctrl + Alt + Space")
@@ -237,7 +239,7 @@ class Assistant(QObject):
         self.news.cloud.emit("Your recording is going to Google Gemini")
         try:
             names = [*self.instant.my_sites, *self.hands.apps]
-            said = Gemini(api_key("gemini")).listen(ready, RATE, names)
+            said = self._cloud_brain("gemini", api_key("gemini"))[0].listen(ready, RATE, names)
             return Heard(said["request"], said["heard"], said["sure"], [] if said["sure"] else here.choices)
         except BrainError as error:
             if language == "ml":
@@ -308,10 +310,12 @@ class Assistant(QObject):
         laptop = self._laptop()
         self.stopper.begin()
         talk = Talk(confirm=self._confirm, ask=self._question, show=self.news.working.emit, checkpoint=self.stopper.checkpoint)
+        self.times = Times()
         try:
-            result = Agent(brain, laptop, talk).run(text, self._spoken_note(text))
+            result = Agent(brain, laptop, talk, clock=self.times.add).run(text, self._spoken_note(text))
         finally:
             self.news.cloud.emit("")
+            self.times.save()
         return result.message, [], True
 
     def _spoken_note(self, text: str) -> str:
@@ -324,8 +328,9 @@ class Assistant(QObject):
         self._hide_from_pictures(self.bar)
 
     def _brain(self):
-        code, here = self.settings.brain, ollama.best(list(models.BRAINS))
+        code = self.settings.brain
         if code == "laptop":
+            here = ollama.best(list(models.BRAINS))
             if not here.is_running():
                 raise BrainError("That needs the AI model, and Ollama isn't running. Open Settings to set it up.")
             if not here.has_model():
@@ -339,22 +344,28 @@ class Assistant(QObject):
         def tell(line: str) -> None:
             self.news.cloud.emit("")
             self.news.working.emit(line)
-        return Careful(brain, here, tell)
+        return Careful(brain, lambda: ollama.best(list(models.BRAINS)), tell)
 
     def _cloud_brain(self, code: str, key: str):
-        if code == "claude":
-            from .brains.claude import Claude
-            return Claude(key), "Anthropic"
-        if code == "groq":
-            return Groq(key, pause=self._pause), PROVIDERS[code].company
-        return Gemini(key), PROVIDERS[code].company
+        """Kept between tasks: it remembers which model works with this key, and which one has to rest."""
+        if self._clouds.get(code, ("", None))[0] != key:
+            if code == "claude":
+                from .brains.claude import Claude
+                made = Claude(key)
+            else:
+                made = {"groq": Groq, "gemini": Gemini}[code](key, pause=self._pause)
+            self._clouds[code] = key, made
+        return self._clouds[code][1], PROVIDERS[code].company if code in PROVIDERS else "Anthropic"
 
     def _pause(self, seconds: float) -> None:
         """Wait for the free limit's next minute. Esc still stops the task."""
-        self.news.working.emit("Waiting for the free limit's next minute")
+        if seconds > 1:
+            self.news.working.emit(f"Waiting {seconds:.0f} seconds for the free limit")
+        self.times.add("waiting for the free limit", seconds)
         end = time.monotonic() + seconds
         while time.monotonic() < end:
-            self.stopper.checkpoint()
+            if self.busy:
+                self.stopper.checkpoint()
             time.sleep(0.1)
 
     def _laptop(self) -> WindowsLaptop:

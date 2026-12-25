@@ -20,6 +20,7 @@ class Ollama:
 
     def __init__(self, model: str, keep_minutes: int = 5, address: str = ADDRESS):
         self.name, self.model, self.keep_minutes, self.address = "On this laptop", model, keep_minutes, address
+        self.used = model
 
     def answer(self, system: str, message: str, schema: dict, picture: bytes | None = None) -> str:
         user = {"role": "user", "content": message}

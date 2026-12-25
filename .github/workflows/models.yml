@@ -2,12 +2,17 @@ name: Try the AI models
 
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: One of steps, speech, cloud, tasks, times. Empty for all
+        default: ""
 
 permissions:
   contents: read
 
 jobs:
   steps-model:
+    if: contains(fromJSON('["", "steps"]'), inputs.only)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -24,6 +29,7 @@ jobs:
       - run: python tools/try_model.py
 
   speech:
+    if: contains(fromJSON('["", "speech"]'), inputs.only)
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -38,6 +44,7 @@ jobs:
       - run: python tools/try_speech.py clips
 
   cloud:
+    if: contains(fromJSON('["", "cloud"]'), inputs.only)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -47,3 +54,44 @@ jobs:
           python-version: "3.13"
       - run: pip install numpy
       - run: python tools/try_cloud.py
+
+  tasks:
+    if: contains(fromJSON('["", "tasks"]'), inputs.only)
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ["gemma4:e4b", "qwen3.5:4b"]
+        plans: ["", "--plans"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+      - name: Start Ollama with the model
+        run: |
+          docker run -d --name ollama -p 11434:11434 ollama/ollama
+          sleep 5
+          docker exec ollama ollama pull "${{ matrix.model }}"
+      - run: python tools/try_tasks.py "${{ matrix.model }}" ${{ matrix.plans }}
+
+  times:
+    if: contains(fromJSON('["", "times"]'), inputs.only)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: v0.2.0
+          path: older
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+      - run: python tools/time_steps.py older
+      - run: python tools/time_steps.py .

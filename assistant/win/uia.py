@@ -21,7 +21,7 @@ ROLES = {
 }
 TEXT, DOCUMENT = 50020, 50030
 NAME, TYPE, RECT, OFFSCREEN, FOCUS, FOCUSABLE = 30005, 30003, 30001, 30022, 30008, 30009
-PASSWORD, HELP, VALUE, READONLY, TOGGLE, ENABLED = 30019, 30013, 30045, 30046, 30086, 30010
+PASSWORD, HELP, VALUE, READONLY, TOGGLE, ENABLED, CAN_TOGGLE = 30019, 30013, 30045, 30046, 30086, 30010, 30041
 INVOKE, SELECT, TOGGLES, EXPAND, TEXTS = 10000, 10010, 10015, 10005, 10014
 MOST = 400
 
@@ -35,7 +35,7 @@ class Reader:
         self.api.ConnectionTimeout = 3000  # so a frozen app can't freeze us for long
         self.api.TransactionTimeout = 6000
         self._cache = self.api.CreateCacheRequest()
-        for prop in (NAME, TYPE, RECT, OFFSCREEN, FOCUS, FOCUSABLE, PASSWORD, HELP, VALUE, READONLY, TOGGLE, ENABLED):
+        for prop in (NAME, TYPE, RECT, OFFSCREEN, FOCUS, FOCUSABLE, PASSWORD, HELP, VALUE, READONLY, TOGGLE, ENABLED, CAN_TOGGLE):
             self._cache.AddProperty(prop)
         kinds = [self.api.CreatePropertyCondition(TYPE, t) for t in (*ROLES, TEXT)]
         any_kind = kinds[0]
@@ -85,8 +85,7 @@ class Reader:
             if kind == DOCUMENT and not value:
                 value = self._document_text(item)
             help_text = (get(HELP) or "").strip()
-            toggle = get(TOGGLE)
-            has_toggle = item.GetCurrentPattern(TOGGLES) if kind in (50000, 50002) else None
+            toggle, has_toggle = get(TOGGLE), kind in (50000, 50002) and bool(get(CAN_TOGGLE))
             if not name and not help_text and not can_type and kind not in (50000, 50002, 50003):
                 continue
             screen.elements.append(Element(

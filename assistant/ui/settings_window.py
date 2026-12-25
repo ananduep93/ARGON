@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import APP_NAME, VERSION
+from .. import APP_NAME, VERSION, times
 from ..brains.cloud import PROVIDERS
 from ..models import BRAINS, SPEECH, readable
 from . import look
@@ -234,6 +234,7 @@ class SettingsWindow(QWidget):
         self.body.addStretch(1)
         end = QHBoxLayout()
         end.addWidget(label(f"Version {VERSION}", "soft"), 1)
+        end.addWidget(button("Step times", "quiet", self._show_times))
         end.addWidget(button("Check for updates", "quiet", check_updates))
         end.addWidget(button("Save", "main", self.save))
         self.body.addLayout(end)
@@ -295,6 +296,14 @@ class SettingsWindow(QWidget):
             self._start_ollama()
         else:
             QDesktopServices.openUrl(QUrl(OLLAMA_PAGE))
+
+    def _show_times(self) -> None:
+        """What was slow in the last tasks. The file has kinds of steps and seconds, and none of the user's words."""
+        if times.path().is_file():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(times.path())))
+        else:
+            self.problem.setText("No tasks yet. After one, this shows how many seconds each step took.")
+            self.problem.show()
 
     def changeEvent(self, event) -> None:
         super().changeEvent(event)
