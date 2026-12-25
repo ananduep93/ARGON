@@ -79,7 +79,7 @@ JOBS = [
 ]
 
 # What the Malayalam speech model really wrote for spoken requests (see compare_speech.py), and the right first step.
-APPS = ["InfinityKit", "Calculator", "Google Chrome", "Microsoft Edge", "Notepad", "Paint", "Settings", "Spotify", "Steam",
+APPS = ["InfinityKit", "YouTube", "Calculator", "Google Chrome", "Microsoft Edge", "Notepad", "Paint", "Settings", "Spotify", "Steam",
         "Visual Studio Code", "WhatsApp"]
 SPOKEN = [
     ("വാട്സാപ്പില ആരുന്നിലും ഞാൻ ലേറ്റ് ആകുംന്ന് മെസേജ് അയക്ക്", [], DESKTOP, [("open_app", None, "whatsapp")]),
@@ -123,7 +123,7 @@ def main():
     good, times = {"typed": 0, "spoken": 0}, []
     for kind, (request, steps, screen, wanted) in [("typed", j) for j in JOBS] + [("spoken", j) for j in SPOKEN]:
         started, agent = time.monotonic(), Agent(brain, None, None)
-        agent._note = "\n" + spoken_note(APPS) if kind == "spoken" else ""
+        agent._note = "\n" + spoken_note(request, APPS) if kind == "spoken" else ""
         raw = brain.answer(RULES, agent._message(request, steps, screen), SCHEMA)
         times.append(time.monotonic() - started)
         try:

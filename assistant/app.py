@@ -300,7 +300,7 @@ class Assistant(QObject):
         return result.message, [], True
 
     def _spoken_note(self, text: str) -> str:
-        return spoken_note([*self.instant.my_sites, *sorted(self.hands.apps)]) if text == self.spoken else ""
+        return spoken_note(text, [*self.instant.my_sites, "YouTube", *sorted(self.hands.apps)]) if text == self.spoken else ""
 
     def _show_working(self) -> None:
         self.frame.appear()

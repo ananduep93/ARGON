@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from assistant.hearing import Book, alike, english, sentences, spell, tidy
+from assistant.hearing import Book, alike, english, hints, sentences, spell, tidy
 from assistant.instant import Instant
 from assistant.router import parse
 from assistant.speech import weigh
@@ -75,3 +75,15 @@ def test_misheard_english_gets_suggestions():
 def test_spelling_names_by_rule():
     assert spell("Figma") == "ഫിഗ്മാ" and spell("OBS") == "ഒബിഎസ്"
     assert tidy("വാട്സ് ആപ്പ്") == "വാട്സ്ആപ്പ്"
+
+
+@pytest.mark.parametrize(("heard", "piece", "name"), [
+    ("ബോട്ട് പാർഡ് തുറന്ന് ഹലോ എന്ന് ടൈപ്പ് ചെയ്യ", "ബോട്ട് പാർഡ്", "Notepad"), ("ബൂ ഡൂത്ത് ഓൺ ആക്ക്", "ബൂ ഡൂത്ത്", "Bluetooth"),
+    ("ക്രോം തുറന്ന് ഇൻപിനിട്ട കിട്ട് എടുക്ക്", "ഇൻപിനിട്ട കിട്ട്", "InfinityKit"), ("വാട്സാപ്പില അരുണിന് മെസേജ് അയക്ക്", "വാട്സാപ്പില", "WhatsApp"),
+])
+def test_misheard_pieces_get_a_hint(heard, piece, name):
+    assert (piece, name) in hints(heard, ["InfinityKit", *NAMES])
+
+
+def test_plain_malayalam_gets_no_hints():
+    assert hints("അമ്മയെ വിളിക്കണം എന്ന് എന്നെ ഓർമ്മിപ്പിക്ക്", ["InfinityKit", *NAMES]) == []

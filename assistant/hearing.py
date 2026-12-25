@@ -16,6 +16,7 @@ per letter. 0 is a perfect fit. Nothing here can do anything; it only proposes w
 import re
 import unicodedata
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 
 import numpy as np
 
@@ -35,6 +36,14 @@ SPOKEN = {
     "Telegram": "ടെലിഗ്രാം", "Blender": "ബ്ലെൻഡർ", "Word": "വേഡ്", "Excel": "എക്സൽ", "PowerPoint": "പവർപോയിന്റ്",
     "Microsoft Store": "മൈക്രോസോഫ്റ്റ് സ്റ്റോർ|സ്റ്റോർ", "Android Studio": "ആൻഡ്രോയിഡ് സ്റ്റുഡിയോ", "Armoury Crate": "ആർമറി ക്രേറ്റ്",
     "Task Manager": "ടാസ്ക് മാനേജർ", "Snipping Tool": "സ്നിപ്പിംഗ് ടൂൾ", "Netflix": "നെറ്റ്ഫ്ലിക്സ്", "Antigravity": "ആന്റിഗ്രാവിറ്റി",
+}
+# Other English words people use in Malayalam sentences about a laptop.
+WORDS = {
+    "Bluetooth": "ബ്ലൂടൂത്ത്", "Wi-Fi": "വൈഫൈ", "SQL": "എസ്ക്യുഎൽ|എസ് ക്യൂ എൽ", "PDF": "പിഡിഎഫ്", "message": "മെസ്സേജ്", "download": "ഡൗൺലോഡ്",
+    "type": "ടൈപ്പ്", "search": "സെർച്ച്", "video": "വീഡിയോ", "file": "ഫയൽ", "folder": "ഫോൾഡർ", "notes": "നോട്ട്സ്", "email": "ഇമെയിൽ|മെയിൽ",
+    "browser": "ബ്രൗസർ", "tab": "ടാബ്", "screen": "സ്ക്രീൻ", "brightness": "ബ്രൈറ്റ്നസ്", "assignment": "അസൈൻമെന്റ്", "project": "പ്രോജക്ട്",
+    "hello": "ഹലോ", "class": "ക്ലാസ്സ്", "college": "കോളേജ്", "Python": "പൈത്തൺ", "Java": "ജാവ", "React": "റിയാക്ട്", "code": "കോഡ്",
+    "play": "പ്ലേ",
 }
 FOLDERS = {"downloads": "ഡൗൺലോഡ്സ്|ഡൗൺലോഡ്", "documents": "ഡോക്യുമെന്റ്സ്", "pictures": "പിക്ചേഴ്സ്|ഫോട്ടോസ്", "videos": "വീഡിയോസ്",
            "music": "മ്യൂസിക്", "desktop": "ഡെസ്ക്ടോപ്പ്"}
@@ -137,6 +146,37 @@ def sentences(names: list[str], sites: list[str], browsers: list[str]) -> dict[s
                         for verb in ("എടുക്കൂ", "എടുക്ക്", "തുറക്കൂ", "തുറക്ക്", "ഓപ്പൺ ചെയ്യ്", "ഓപ്പൺ ചെയ്യൂ"):
                             add(f"{first} {having} {way} {verb}", f"open {browser} and open {site}")
     return book
+
+
+_ENDINGS = re.compile(r"(?:ിലേക്ക്|ിലെ|ിൽ|ില|ിനെ|ിന്റെ|ിന്|ിനോട്|ിനും|ും|ിലും|ു്|ു)$")
+
+
+def hints(text: str, names: list[str], most: int = 6) -> list[tuple[str, str]]:
+    """Pieces of a misheard Malayalam sentence, and the English name or word each one sounds like."""
+    known = [(name, way) for name in dict.fromkeys(names) for way in (SPOKEN[name].split("|") if name in SPOKEN else [spell(name)])]
+    known += [(word, way) for word, ways in WORDS.items() for way in ways.split("|")]
+    def rough(word: str) -> str:  # f and p are one sound to a Malayalam speech model
+        return key(word.replace(" ", "")).replace("f", "p")
+    sounds = [(name, rough(way)) for name, way in known if len(key(way)) > 3 or name in WORDS]
+    words, found = text.split(), []
+    for size in (3, 2, 1):
+        for start in range(len(words) - size + 1):
+            piece = " ".join(words[start:start + size])
+            for said in {piece, _ENDINGS.sub("", piece)}:
+                sound = rough(said)
+                for name, other in sounds:
+                    if len(sound) > 2 and abs(len(sound) - len(other)) <= 3:
+                        score = SequenceMatcher(None, sound, other).ratio()
+                        if score >= 0.76:
+                            found.append((score + size * 0.02, start, size, piece, name))
+    taken: set[int] = set()
+    best: list[tuple[int, str, str]] = []
+    for _, start, size, piece, name in sorted(found, key=lambda f: -f[0]):
+        spots = set(range(start, start + size))
+        if not spots & taken:
+            taken |= spots
+            best.append((start, piece, name))
+    return [(piece, name) for _, piece, name in sorted(best)][:most]
 
 
 def english(names: list[str], sites: list[str], browsers: list[str]) -> dict[str, str]:

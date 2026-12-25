@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from .actions import CHECK_SCHEMA, KEYS, KINDS, POINT_SCHEMA, SCHEMA, Action, BadAnswer
+from .hearing import hints
 from .safety import Rule, check, is_private
 from .screen import Element, Screen
 
@@ -46,10 +47,11 @@ Task "what does SSD mean?" ->
   {{"why": "A question I can answer", "action": "done", "target": 0, "text": "Solid state drive: storage with no moving parts."}}"""
 
 
-def spoken_note(names: list[str]) -> str:
+def spoken_note(text: str, names: list[str]) -> str:
     """Speech gets names wrong. The model may repair them, but only from names that are really here."""
+    alike = "".join(f' "{piece}" sounds like {name}.' for piece, name in hints(text, names))
     return ("(The task was spoken and written down by a speech model, so words can be misheard and English names can be in Malayalam "
-            f"letters. Work out what was meant. Names on this laptop: {', '.join(names[:80])}. If you can't tell, use ask.)")
+            f"letters.{alike} Work out what was meant. Names on this laptop: {', '.join(names[:80])}. If you can't tell, use ask.)")
 
 
 CHECKING = """You check whether a task on a laptop is really finished. You did not do it yourself, so trust only what you see.
