@@ -135,6 +135,12 @@ def test_an_app_name_that_was_not_understood_is_never_typed():
 
 
 def test_a_clear_malayalam_sentence_beats_what_english_made_of_it():
-    gap = Gap("image", ("place", "google"), "paste", 0, 20, 0.15, 30)
+    gap = Gap("image", ("place", "google"), "paste", 0, 20, 0.15, 30, True)
     heard = decided("ഗൂഗിളിൽ പോയിട്ട് പൂച്ചയുടെ ഇമേജ്", "Google Poet image search,", [], [gap], [("പൂച്ചയുടെ", "Fuji day.", -0.6)])
     assert heard.sure and heard.commands == [Command("image", "പൂച്ച", "paste")]
+
+
+def test_a_malayalam_search_beats_what_english_made_of_it():
+    gap = Gap("search", ("place", "google"), "", 0, 20, 0.1, 16, True)
+    heard = decided("ഗൂഗിളിൽ കേരള പി എസ് സി സെർച്ച് ചെയ്യ്", "Google Kerala SOC SECHTA", [], [gap], [("കേരള പി എസ് സി", "", -9)])
+    assert heard.sure and heard.commands == [Command("search", "Kerala PSC", "google")]

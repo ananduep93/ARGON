@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .hearing import WORDS, Book, Gap, Gaps, Guess, Known, alike, beginnings, endings, replies, tidy, written
+from .hearing import WORDS, Book, Gap, Gaps, Guess, Known, alike, beginnings, endings, in_english, replies, tidy, written
 from .models import SPEECH
 from .router import Command, of_what, parse
 from .words import closeness, key
@@ -170,9 +170,14 @@ class Listener:
             notes.guesses = self._book.listen(logprobs)
             notes.gaps = [gap for gap in self._gaps.listen(logprobs) if gap.distance <= MAYBE]
             each = len(ready) / len(logprobs)  # samples in one of the model's moments
+            free = [written(logprobs[g.start:g.end], asr._vocab, asr._blank_idx) for g in notes.gaps]
+            if free and _swallowed(free[0]):  # an app was named, so look for the reading that knows which one
+                knows = [i for i, g in enumerate(notes.gaps) if g.before and g.before[0] != "place" and g.distance <= FITS]
+                if knows and not _swallowed(free[knows[0]]):
+                    notes.gaps, free = notes.gaps[knows[0]:], free[knows[0]:]
             for gap in notes.gaps[:1]:
                 piece = ready[max(0, int((gap.start - 2) * each)):int((gap.end + 1) * each)]
-                notes.words.append((written(logprobs[gap.start:gap.end], asr._vocab, asr._blank_idx),
+                notes.words.append((free[0],
                                     *self._write_surely(np.pad(piece, int(RATE * 0.4)))))
         return notes
 
@@ -249,13 +254,14 @@ def decide(notes: Notes, known: Known, can_do: Callable[[list[Command]], bool]) 
             return here
         return Heard(here.text, notes.malayalam, choices=[here.text, in_english.text])
     filled = fill(notes.gaps[0], notes.words[0]) if notes.gaps and notes.words else None
-    clear = filled and notes.gaps[0].distance <= CLOSE and notes.gaps[0].kind not in (c.kind for c in wanted or ())
+    clear = filled and notes.gaps[0].distance <= CLOSE and notes.gaps[0].ended
     if in_english and not clear:
         return in_english
     if notes.guesses and notes.guesses[0].distance <= AGREED and near[:1] == [notes.guesses[0].command]:
         return Heard(near[0], english, sure=True)  # neither was sure alone, but both heard the same one
     if filled and can_do(filled):
-        return Heard(tell(filled), notes.malayalam, sure=notes.gaps[0].distance <= FITS and not _swallowed(filled), commands=filled)
+        whole = not any(_swallowed(c.value) for c in filled)
+        return Heard(tell(filled), notes.malayalam, sure=whole and notes.gaps[0].distance <= FITS, commands=filled)
     as_written = parse(notes.malayalam) if notes.malayalam and not here.choices else None  # chains the book doesn't have
     if as_written and can_do(as_written):
         return Heard(notes.malayalam, notes.malayalam, sure=True, commands=as_written)
@@ -263,9 +269,9 @@ def decide(notes: Notes, known: Known, can_do: Callable[[list[Command]], bool]) 
     return Heard(text, text, choices=list(dict.fromkeys([*here.choices, *near]))[:3])
 
 
-def _swallowed(commands: list[Command]) -> bool:
+def _swallowed(words: str) -> bool:
     """The free words still hold "... തുറന്ന്", so the name of an app before it wasn't understood."""
-    return any(re.search(r"തുറന്ന(?:്|ിട്ട്)", c.value) for c in commands)
+    return bool(re.search(r"തുറന്ന(?:്|ിട്ട്)", words))
 
 
 def looks_english(notes: Notes) -> bool:
@@ -281,9 +287,11 @@ def is_english(malayalam: str, english: str, sureness: float) -> bool:
 def fill(gap: Gap, words: tuple[str, str, float]) -> list[Command] | None:
     """The commands of a sentence with free words in it."""
     known = next((word for word, ways in WORDS.items() if any(tidy(words[0]) == tidy(way) for way in ways.split("|"))), "")
-    said = known or (re.sub(r"[.?!,]+$", "", words[1]).strip() if is_english(*words) else words[0].strip(" ്"))
+    said = known or (re.sub(r"[.?!,]+$", "", words[1]).strip() if is_english(*words) else words[0].lstrip(" ്").strip())
     if not said:
         return None
+    if gap.kind != "type":  # in a search, English words are better in English letters
+        said = in_english(said)
     kind, name = gap.before or ("", "")
     app, place = name.split("|") if kind == "browser place" else ("", name) if kind == "place" else (name, "google")
     before = [Command("open", app)] if app else []
@@ -307,6 +315,7 @@ def weigh(text: str, guesses: list[Guess]) -> Heard:
     if not guesses or guesses[0].distance > MAYBE or len(tidy(text)) > 2 * len(guesses[0].said) + 4:
         return Heard(text, text)
     best = guesses[0]
-    if best.distance <= SURE and (len(guesses) == 1 or guesses[1].distance - best.distance >= APART):
+    second = guesses[1].distance if len(guesses) > 1 else 9.0
+    if best.distance <= SURE and second - best.distance >= APART or best.distance <= 0.25 and second >= max(1.7 * best.distance, 0.2):
         return Heard(best.command, text, sure=True)
     return Heard(text, text, choices=[g.command for g in guesses if g.distance <= min(MAYBE, best.distance + 0.35)][:3])

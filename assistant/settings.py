@@ -29,6 +29,7 @@ class Settings:
     cloud_voice: bool = False  # sends recordings to Google; needs the Gemini key
     voice: bool = True  # the microphone opens only for one sentence at a time, after the shortcut
     welcomed: bool = False  # the first start got the hearing models and tried the microphone
+    learned: dict[str, str] = field(default_factory=dict)  # how something sounded, and the command they picked for it
     start_with_windows: bool = False
     look_for_updates: bool = True  # asks GitHub once a day whether there is a newer version
     sites: dict[str, str] = field(default_factory=lambda: {"InfinityKit": "https://www.infinitykit.online"})

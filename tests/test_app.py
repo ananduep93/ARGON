@@ -142,14 +142,16 @@ def test_an_unsure_command_takes_a_spoken_answer(app):
     assert "id you mean" in app.bar.line.text() and app.hands_.did == []
     app._answered("yes")  # there are two, so it asks which
     assert app.bar.line.text() == "Which one?" and app.hands_.did == []
-    app._answered("1")
-    assert until(lambda: app.hands_.did == ["c"] and not app.busy)
-    app._heard(unsure)
     app._answered("no")
     assert not app.bar.isVisible() and not app.busy
     app._heard(unsure)
     press(app, "1   Open Google Chrome")
-    assert until(lambda: app.hands_.did == ["c", "c"])
+    assert until(lambda: app.hands_.did == ["c"] and not app.busy)
+    app._heard(unsure)  # the same sound again needs no question
+    assert until(lambda: app.hands_.did == ["c", "c"] and not app.busy)
+    app._heard(Heard("കം തുറക്ക", "കം തുറക്ക", choices=["open Google Chrome"]))
+    app._answered("yes")
+    assert until(lambda: app.hands_.did == ["c", "c", "c"] and not app.busy)
 
 
 def test_words_nobody_understands_do_nothing(app):

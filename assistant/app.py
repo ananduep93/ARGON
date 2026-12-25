@@ -7,6 +7,7 @@ tasks, so the windows never freeze. They talk only through the signals in News.
 import ctypes
 import logging
 import queue
+import re
 import sys
 import threading
 import time
@@ -35,6 +36,7 @@ from .ui.settings_window import Job, Mail, Row, SettingsWindow
 from .ui.welcome import Welcome
 from .win import apps, keys
 from .win.laptop import WindowsHands, WindowsLaptop
+from .words import key
 
 log = logging.getLogger(APP_NAME)
 WM_HOTKEY = 0x0312
@@ -346,8 +348,10 @@ class Assistant(QObject):
             self._finished(f"I didn't catch that. Press {Shortcut.name} and say it again.", [], False)
         elif heard.sure and self.instant.can_do(commands):
             self.ask(heard.text, commands, raw)
+        elif (before := self.settings.learned.get(key(raw))) and self.instant.can_do(parse(before)):
+            self.ask(before, heard=raw)  # they answered this one already
         elif heard.choices:
-            self._offer([(c, lambda c=c: self.ask(c, heard=raw)) for c in heard.choices], "Did you mean this?", raw)
+            self._offer([(c, lambda c=c: self._picked(c, raw)) for c in heard.choices], "Did you mean this?", raw)
         elif self.instant.can_do(commands):
             self._offer([(heard.text, lambda: self.ask(heard.text, commands, raw))], "Should I do this?", raw)
         elif heard.ai:
@@ -356,12 +360,20 @@ class Assistant(QObject):
         else:
             self._unknown(heard.text, raw)
 
+    def _picked(self, command: str, raw: str) -> None:
+        """Do it, and remember, so that the same sound needs no question next time."""
+        if key(raw):
+            self.settings.learned = dict([*self.settings.learned.items(), (key(raw), command)][-300:])
+            self.settings.save()
+        self.ask(command, heard=raw)
+
     def _unknown(self, text: str, heard: str) -> None:
         """No command fits. Offer the nearest ones, and the two things that can be done with any words."""
         near = alike(text, self.instant.known().english, at_least=0.6)[:1]
-        self._offer([*((c, lambda c=c: self.ask(c, heard=heard)) for c in near),
+        typed = re.sub(r"(?i)^(?:tag|tied?|tired|tight|pat|pet|pipe|trait|then|tie it|tape|dive)[,.]? (?=\S+ \S)", "", text)  # "type"
+        self._offer([*((c, lambda c=c: self._picked(c, heard)) for c in near),
                      (f"Search Google for “{text}”", lambda: self.ask(text, [Command("search", text, "google")], heard)),
-                     (f"Type “{text}”", lambda: self.ask(text, [Command("type", text)], heard))], NEAR, heard)
+                     (f"Type “{typed}”", lambda: self.ask(typed, [Command("type", typed)], heard))], NEAR, heard)
 
     # --- the worker thread ---
 

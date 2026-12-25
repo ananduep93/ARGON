@@ -47,7 +47,7 @@ WORDS = {
     "type": "ടൈപ്പ്", "search": "സെർച്ച്", "video": "വീഡിയോ", "file": "ഫയൽ", "folder": "ഫോൾഡർ", "notes": "നോട്ട്സ്", "email": "ഇമെയിൽ|മെയിൽ",
     "browser": "ബ്രൗസർ", "tab": "ടാബ്", "screen": "സ്ക്രീൻ", "brightness": "ബ്രൈറ്റ്നസ്", "assignment": "അസൈൻമെന്റ്", "project": "പ്രോജക്ട്",
     "hello": "ഹലോ", "hi": "ഹായ്", "okay": "ഓക്കെ", "bye": "ബൈ", "thank you": "താങ്ക് യു|താങ്ക്യൂ", "thanks": "താങ്ക്സ്",
-    "good morning": "ഗുഡ് മോർണിംഗ്", "good night": "ഗുഡ് നൈറ്റ്", "sorry": "സോറി", "please": "പ്ലീസ്", "SQL joins": "എസ് ക്യു എൽ ജോയിൻസ്",
+    "good morning": "ഗുഡ് മോർണിംഗ്", "good night": "ഗുഡ് നൈറ്റ്", "sorry": "സോറി", "please": "പ്ലീസ്", "SQL joins": "എസ് ക്യു എൽ ജോയിൻസ്", "joins": "ജോയിൻസ്", "sports": "സ്പോർട്സ്",
     "cricket score": "ക്രിക്കറ്റ് സ്കോർ", "weather": "വെതർ", "news": "ന്യൂസ്", "Kerala PSC": "കേരള പി എസ് സി", "car": "കാർ", "bike": "ബൈക്ക്",
     "cat": "ക്യാറ്റ്", "dog": "ഡോഗ്", "lion": "ലയൺ", "logo": "ലോഗോ", "wallpaper": "വാൾപേപ്പർ", "Malayalam songs": "മലയാളം സോങ്സ്|മലയാളം സോങ്",
     "class": "ക്ലാസ്സ്", "college": "കോളേജ്", "Python": "പൈത്തൺ", "Java": "ജാവ", "React": "റിയാക്ട്", "code": "കോഡ്",
@@ -326,7 +326,8 @@ _ENGLISH_WAYS = {
     "new tab": "open a new tab|open new tab", "copy": "copy this|copy it|copy that", "select all": "select everything",
     "paste": "paste it|paste here|paste it here|paste this here",
     "go back": "back", "scroll down": "go down", "scroll up": "go up", "press enter": "enter", "minimize all": "minimize everything",
-    "take a screenshot": "screenshot", "volume up": "increase the volume", "volume down": "decrease the volume|reduce the volume",
+    "take a screenshot": "screenshot", "volume up": "increase the volume|volume of",
+    "volume down": "decrease the volume|reduce the volume",
 }
 _NUMBERS = dict(zip(range(0, 101, 10), "zero ten twenty thirty forty fifty sixty seventy eighty ninety hundred".split(), strict=True))
 
@@ -433,6 +434,7 @@ class Gap:
     end: int
     distance: float
     known: int = 1  # letters in the known part
+    ended: bool = False  # it closes with a verb, as only a Malayalam sentence does
 
     @property
     def cost(self) -> float:
@@ -450,7 +452,7 @@ class Gaps:
     _FITS = {"type": ("app", "browser"), "search": ("place", "browser", "browser place"),
              "image": ("place", "browser", "browser place")}
 
-    def listen(self, logprobs: np.ndarray, most: int = 3) -> list[Gap]:
+    def listen(self, logprobs: np.ndarray, most: int = 8) -> list[Gap]:
         moments = len(logprobs)
         starts, ends = self._best(*self.first.costs(logprobs)), self._best(*self.last.costs(logprobs))
         found = []
@@ -460,7 +462,8 @@ class Gaps:
             options = [(None, "", 0, 0.0)] + [(self.first.book[f], f, at, c) for f, at, c in fitting]
             for before, said, at, cost in options:
                 if at < moments - back - 1:
-                    found.append(Gap(kind, before, more, at, moments - back, (cost + cost_after) / len(said + last), len(said + last)))
+                    known = len(said + last)
+                    found.append(Gap(kind, before, more, at, moments - back, (cost + cost_after) / known, known, True))
         for said, at, cost in starts:  # "type hello": nothing after the free words
             kind = self.first.book[said][0]
             if kind in ("type", "search") and at < moments - 2:
@@ -482,6 +485,23 @@ def written(logprobs: np.ndarray, vocab: dict[int, str], blank: int) -> str:
     best = np.asarray(logprobs).argmax(axis=1).tolist()
     pieces = [vocab[n] for n, before in zip(best, [-1, *best], strict=False) if n not in (before, blank)]
     return " ".join("".join(pieces).replace("▁", " ").split())
+
+
+def in_english(words: str, at_least: float = 0.85) -> str:
+    """English words that were written in Malayalam letters, back in English letters: "എസ്ക്യൂ എൽ ജോയിൻസ്" gives "SQL joins"."""
+    said, out, at = words.split(), [], 0
+    while at < len(said):
+        for size in (5, 4, 3, 2, 1):
+            piece = "".join(said[at:at + size])
+            fits = [(closeness(piece, way), word) for word, ways in WORDS.items() for way in ways.split("|") if has_malayalam(piece)]
+            if at + size <= len(said) and fits and max(fits)[0] >= at_least:
+                out.append(max(fits)[1])
+                break
+        else:
+            size = 1
+            out.append(said[at])
+        at += size
+    return " ".join(out)
 
 
 def alike(heard: str, book: dict[str, str], most: int = 3, at_least: float = 0.72) -> list[str]:
