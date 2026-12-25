@@ -18,6 +18,8 @@ QLabel[kind="head"] {{ font-size: 15px; font-weight: 600; }}
 QLabel[kind="soft"] {{ color: {SOFT}; font-size: 13px; }}
 QLabel[kind="cloud"] {{ color: #1d5fa8; font-size: 13px; }}
 QLabel[kind="step"] {{ font-size: 16px; font-weight: 600; }}
+QLabel[kind="badge"] {{ border: 1px solid #b9c2be; border-radius: 14px; font-weight: 600; }}
+QLabel[kind="badge done"] {{ background: {LEAF}; color: white; border-radius: 14px; font-weight: 600; }}
 QLineEdit {{ background: transparent; border: none; font-size: 17px; padding: 4px 0; selection-background-color: {LEAF}; }}
 QLineEdit[kind="field"] {{ background: {PAPER}; border: 1px solid #b9c2be; border-radius: 7px; font-size: 14px; padding: 6px 9px; }}
 QLineEdit[kind="field"]:focus {{ border: 1px solid {LEAF}; }}

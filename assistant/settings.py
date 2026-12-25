@@ -20,8 +20,8 @@ class Settings:
     set_up: bool = False
     brain: str = "laptop"  # "laptop", "gemini", "groq" or "claude"
     cloud_voice: bool = False  # sends recordings to Google; needs the Gemini key
-    voice: bool = False  # the microphone is never opened while this is off
-    voice_language: str = "en"  # "en" or "ml"
+    voice: bool = True  # the microphone opens only for one sentence at a time, after the shortcut
+    welcomed: bool = False  # the first start got the hearing models and tried the microphone
     start_with_windows: bool = False
     look_for_updates: bool = True  # asks GitHub once a day whether there is a newer version
     sites: dict[str, str] = field(default_factory=lambda: {"InfinityKit": "https://www.infinitykit.online"})

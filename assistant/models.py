@@ -8,6 +8,7 @@ import hashlib
 import http.client
 import shutil
 import socket
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -135,6 +136,36 @@ def download(model: SpeechModel, progress: Callable[[int, int], None], cancelled
                 return False
         before += file.size
     progress(model.size, model.size)
+    return True
+
+
+def download_ears(progress: Callable[[int, int], None], cancelled: Callable[[], bool] = lambda: False,
+                  waiting: Callable[[str], None] = lambda words: None, pause: Callable[[float], None] = time.sleep) -> bool:
+    """Both hearing models, one after the other. When the internet drops, it goes on by itself from where it was."""
+    total, before = sum(m.size for m in SPEECH.values()), 0
+    for model in SPEECH.values():
+        failed, most = 0, 0
+
+        def told(done: int, _size: int, start: int = before) -> None:
+            nonlocal failed, most
+            if done > most:
+                failed, most = 0, done
+            progress(start + done, total)
+        while True:
+            try:
+                if not download(model, told, cancelled):
+                    return False
+                break
+            except DownloadError:
+                failed += 1
+                if failed > 10:
+                    raise
+                waiting("The internet dropped. I go on from here as soon as it's back.")
+                for _ in range(min(6 * failed, 30)):
+                    if cancelled():
+                        return False
+                    pause(0.5)
+        before += model.size
     return True
 
 

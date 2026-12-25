@@ -116,7 +116,7 @@ class Heard:
     sure: bool = False
     choices: list[str] = field(default_factory=list)  # commands they may have meant, best first
     note: str = ""
-    ask: bool = False  # show the words first, even when they are a command
+    ai: bool = False  # no command fits, and there is an AI model that could try
     commands: list[Command] | None = None  # when they are known already, with the user's own words kept as they were said
 
 
@@ -244,7 +244,7 @@ def decide(notes: Notes, known: Known, can_do: Callable[[list[Command]], bool]) 
         # Both can be right about a short English command. When they disagree, the closer fit has to be a very good one.
         if in_english is None or parse(here.text) == wanted or notes.guesses[0].distance <= CLOSE:
             return here
-        return Heard(here.text, notes.malayalam, choices=[here.text, in_english.text], ask=True)
+        return Heard(here.text, notes.malayalam, choices=[here.text, in_english.text])
     if in_english:
         return in_english
     if notes.gaps and notes.words and (said := fill(notes.gaps[0], notes.words[0])) and can_do(said):

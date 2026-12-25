@@ -200,10 +200,26 @@ def test_claude_problems_read_well(server):
 
 def test_settings_survive_and_ignore_rubbish(tmp_path):
     path = tmp_path / "settings.json"
-    Settings(voice=True, voice_language="ml").save(path)
-    assert Settings.load(path).voice_language == "ml"
+    Settings(voice=False, brain="groq").save(path)
+    assert Settings.load(path).brain == "groq"
     path.write_text('{"voice": "yes", "unknown": 1, "brain": "claude"}')
     loaded = Settings.load(path)
-    assert loaded.voice is False and loaded.brain == "claude"
+    assert loaded.voice is True and loaded.brain == "claude"
     path.write_text("not json")
     assert Settings.load(path) == Settings()
+
+
+def test_the_hearing_models_go_on_by_themselves_when_the_internet_drops(monkeypatch):
+    from assistant import models
+    calls, words, seen = [], [], []
+
+    def download(model, progress, cancelled):
+        calls.append(model.language)
+        progress(model.size // 2, model.size)
+        if len(calls) in (1, 2):
+            raise models.CantFind("no such site")
+        progress(model.size, model.size)
+        return True
+    monkeypatch.setattr(models, "download", download)
+    assert models.download_ears(lambda done, total: seen.append(done / total), lambda: False, words.append, lambda seconds: None)
+    assert calls == ["en", "en", "en", "ml"] and len(words) == 2 and seen[-1] == 1

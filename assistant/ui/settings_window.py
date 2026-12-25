@@ -172,11 +172,22 @@ class SettingsWindow(QWidget):
 
         self.body.addWidget(label(f"Set up {APP_NAME}" if not settings.set_up else f"{APP_NAME} settings", "title"))
         self.body.addWidget(label(
-            "Opening apps, searching, volume and screenshots work now, with no download. Press Ctrl + Alt + Space "
-            "anywhere to start.", "soft"))
+            "Press Ctrl + Alt + Space anywhere and say what to do. Opening apps, searching, typing, windows, copy and paste, "
+            "pictures and volume need no AI.", "soft"))
 
-        self._section("Multi-step tasks",
-                      "Clicking and typing inside apps needs an AI model. These are free and run on your laptop, so "
+        self._section("Voice", "These two models turn your voice into words on this laptop. With both, you can mix Malayalam and "
+                               "English in one sentence. The microphone is open for one sentence at a time, only after the shortcut.")
+        self.voice = QCheckBox("Listen when I press Ctrl + Alt + Space")
+        self.voice.setChecked(settings.voice)
+        self.body.addWidget(self.voice)
+        self.ears: dict[str, Row] = {}
+        for code, speech in SPEECH.items():
+            row = Row(speech.title, f"{readable(speech.size)}. By {speech.maker}, {speech.licence} licence.", jobs[code])
+            self.ears[code] = row
+            self.body.addWidget(row)
+
+        self._section("AI for longer tasks, only if you want it",
+                      "For things no command does, such as finding a chat and answering it. These are free and run on your laptop, so "
                       "nothing you ask leaves it. One is enough. With both here, the first is used.")
         engine = QHBoxLayout()
         self.engine_note = label("", "soft")
@@ -190,19 +201,6 @@ class SettingsWindow(QWidget):
         self.brains = [Row(b.title, f"{b.note} {readable(b.size)}. By {b.maker}, {b.licence} licence.", jobs[name])
                        for name, b in BRAINS.items()]
         for row in self.brains:
-            self.body.addWidget(row)
-
-        self._section("Voice", "The microphone is open only while you hold Ctrl + Alt + Space or the talk button. These two "
-                               "models turn your voice into words on this laptop.")
-        self.voice = QCheckBox("Let me talk instead of typing")
-        self.voice.setChecked(settings.voice)
-        self.body.addWidget(self.voice)
-        self.ears: dict[str, Row] = {}
-        notes = {"en": "", "ml": " It knows your app names, and it asks when it isn't sure."}
-        for code, speech in SPEECH.items():
-            facts = f"{readable(speech.size)}. By {speech.maker}, {speech.licence} licence.{notes[code]}"
-            row = Row(speech.title, facts, jobs[code])
-            self.ears[code] = row
             self.body.addWidget(row)
 
         self._section("Which AI chooses the steps", "The one on your laptop is private. The others are on the internet and need "
@@ -336,8 +334,6 @@ class SettingsWindow(QWidget):
         s.brain, s.cloud_voice = self.brain, self.cloud_voice.isChecked()
         s.voice, s.start_with_windows, s.set_up = self.voice.isChecked(), self.start.isChecked(), True
         s.look_for_updates = self.updates.isChecked()
-        if s.voice and ready and not s.cloud_voice and s.voice_language not in ready:
-            s.voice_language = ready[0]
         s.save()
         self.saved.emit()
         self.hide()
