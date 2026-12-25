@@ -57,7 +57,7 @@ class Row(QFrame):
         box.addLayout(words, 1)
         self.button = button("Download", "", self._pressed)
         box.addWidget(self.button)
-        self._busy = False
+        self._busy = self._failed = False
         self.refresh()
 
     def _pressed(self) -> None:
@@ -73,19 +73,21 @@ class Row(QFrame):
     def progress(self, done: int, total: int) -> None:  # both in thousands of bytes
         self.meter.setRange(0, 1000)
         self.meter.setValue(int(1000 * done / max(1, total)))
-        self.note.setText(f"{readable(done * 1000)} of {readable(total * 1000)}")
+        here = f"{readable(done * 1000)} of {readable(total * 1000)}"
+        self.note.setText(here if done < total else "Almost ready, putting it in place")
 
     def finished(self, problem: str) -> None:
         self._busy = False
         self.meter.hide()
         self.note.setText(problem or self.facts)
+        self._failed = bool(problem)
         self.refresh()
         self.changed.emit()
 
     def refresh(self) -> None:
         if not self._busy:
             ready = self.job.is_ready()
-            self.button.setText("Ready" if ready else "Download")
+            self.button.setText("Ready" if ready else "Try again" if self._failed else "Download")
             self.button.setEnabled(not ready)
 
 

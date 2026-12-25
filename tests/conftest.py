@@ -17,15 +17,20 @@ def server():
 
         def _do(self):
             body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-            seen.append((self.path, json.loads(body or b"null"), dict(self.headers)))
+            try:
+                said = json.loads(body or b"null")
+            except ValueError:
+                said = body
+            seen.append((self.path, said, dict(self.headers)))
             code, headers, data = Handler.reply(self.path, body, self.headers)
             self.send_response(code)
             for name, value in {"Content-Length": str(len(data)), **headers}.items():
                 self.send_header(name, value)
             self.end_headers()
-            self.wfile.write(data)
+            if self.command != "HEAD":
+                self.wfile.write(data)
 
-        do_GET = do_POST = _do
+        do_GET = do_POST = do_HEAD = _do
 
         def log_message(self, *_):
             pass

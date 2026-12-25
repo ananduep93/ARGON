@@ -448,7 +448,7 @@ class Assistant(QObject):
                     problem = str(error)
                 except Exception:
                     log.exception("download")
-                    problem = "The download didn't work. Press Download to try again."
+                    problem = "The download didn't work. Press Try again."
                 mail.finished.emit(problem)
             threading.Thread(target=work, daemon=True).start()
         return Job(is_ready, start, cancel.set)

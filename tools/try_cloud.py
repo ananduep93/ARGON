@@ -9,15 +9,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from assistant.actions import SCHEMA  # noqa: E402
 from assistant.brains import BrainError  # noqa: E402
-from assistant.brains.cloud import GOOGLE, Gemini, Groq  # noqa: E402
+from assistant.brains.cloud import Gemini, Groq  # noqa: E402
 
 
 def main():
     problems = 0
     for name, call in {
-        "Gemini, list of models": lambda: Gemini("not-a-key", address=GOOGLE).check(),
-        "Gemini, a step": lambda: Gemini("not-a-key", "gemini-3.8-flash").answer("rules", "task", SCHEMA),
-        "Gemini, listening": lambda: Gemini("not-a-key", "gemini-3.8-flash").listen(np.zeros(16000, np.float32), 16000, ["Chrome"]),
+        "Gemini, the key": lambda: Gemini("not-a-key").check(),
+        "Gemini, a step": lambda: Gemini("not-a-key").answer("rules", "task", SCHEMA),
+        "Gemini, listening": lambda: Gemini("not-a-key").listen(np.zeros(16000, np.float32), 16000, ["Chrome"]),
         "Groq, the key": lambda: Groq("not-a-key").check(),
         "Groq, a step": lambda: Groq("not-a-key").answer("rules", "task", SCHEMA),
     }.items():

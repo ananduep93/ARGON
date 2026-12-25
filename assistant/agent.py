@@ -235,7 +235,8 @@ class Agent:
         asked = self._message(request, steps, screen).replace("Next step as JSON:", "Is the task finished? Answer as JSON:")
         try:
             verdict = json.loads(self._think(CHECKING, asked, CHECK_SCHEMA))
-            return "" if verdict["finished"] else str(verdict["missing"]).strip()[:200]
+            missing = str(verdict["missing"]).strip()[:200]
+            return "" if verdict["finished"] or missing.lower().strip(" .") in ("false", "none", "nothing", "no") else missing
         except (ValueError, KeyError, TypeError):
             return ""
 

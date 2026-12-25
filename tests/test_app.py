@@ -222,6 +222,17 @@ def test_a_download_reports_and_finishes(app, monkeypatch):
     assert row.note.text() == "facts"
 
 
+def test_a_failed_download_offers_another_try(app):
+    from assistant.models import DownloadError
+    from assistant.ui.settings_window import Row
+
+    def fails(progress, cancelled):
+        raise DownloadError("Try your phone's hotspot.")
+    row = Row("Model", "facts", app._job(lambda: False, fails))
+    row.button.click()
+    assert until(lambda: row.button.text() == "Try again") and "hotspot" in row.note.text()
+
+
 def offer(app, monkeypatch, tmp_path):
     from assistant import updates
     release = updates.Release("9.0.0", "https://example.invalid/x.exe", 90_000_000, "0" * 64)
