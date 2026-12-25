@@ -18,7 +18,8 @@ def folder() -> Path:
 @dataclass
 class Settings:
     set_up: bool = False
-    brain: str = "laptop"  # "laptop" or "claude"
+    brain: str = "laptop"  # "laptop", "gemini", "openrouter" or "claude"
+    cloud_voice: bool = False  # sends recordings to Google; needs the Gemini key
     laptop_model: str = "qwen3.5:4b"
     voice: bool = False  # the microphone is never opened while this is off
     voice_language: str = "en"  # "en" or "ml"
@@ -43,15 +44,15 @@ class Settings:
         part.replace(path)
 
 
-def api_key() -> str | None:
-    """The Claude key lives in Windows Credential Manager, never in a file."""
+def api_key(service: str) -> str | None:
+    """Keys live in Windows Credential Manager, never in a file."""
     import keyring
-    return keyring.get_password(APP_NAME, "claude")
+    return keyring.get_password(APP_NAME, service)
 
 
-def set_api_key(value: str | None) -> None:
+def set_api_key(service: str, value: str | None) -> None:
     import keyring
     if value:
-        keyring.set_password(APP_NAME, "claude", value.strip())
-    elif keyring.get_password(APP_NAME, "claude"):
-        keyring.delete_password(APP_NAME, "claude")
+        keyring.set_password(APP_NAME, service, value.strip())
+    elif keyring.get_password(APP_NAME, service):
+        keyring.delete_password(APP_NAME, service)

@@ -18,10 +18,11 @@ from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 from . import APP_NAME, VERSION, models, updates
 from .agent import Agent, Talk
 from .brains import BrainError, ollama
+from .brains.cloud import PROVIDERS, Careful, Gemini, OpenRouter
 from .instant import Instant
 from .router import parse
 from .settings import Settings, api_key, folder, set_api_key
-from .speech import Listener, Microphone
+from .speech import RATE, Heard, Listener, Microphone, prepare
 from .stopper import Stopper
 from .ui.bar import Bar
 from .ui.frame import Frame
@@ -44,7 +45,8 @@ class News(QObject):
     confirm = Signal(str, str)
     question = Signal(str)
     finished = Signal(str, object, bool)  # message, choices, stay on screen
-    heard = Signal(str)
+    heard = Signal(object)  # a Heard
+    cloud = Signal(str)  # which service is in use now, or nothing
     update_found = Signal(object, bool)  # the release or None, and whether the user asked
     update_ready = Signal(object)
     update_progress = Signal(int)
@@ -77,7 +79,7 @@ class Assistant(QObject):
         self.microphone, self.listener, self.listening = Microphone(), Listener(), False
         self.jobs: queue.Queue = queue.Queue()
         self.replies: queue.Queue = queue.Queue()
-        self.busy = False
+        self.busy, self.spoken = False, ""
         self.window: SettingsWindow | None = None
 
         self.bar.asked.connect(self.ask)
@@ -96,6 +98,7 @@ class Assistant(QObject):
         n.question.connect(self.bar.face_question)
         n.finished.connect(self._finished)
         n.heard.connect(self._heard)
+        n.cloud.connect(self.bar.set_cloud)
         n.update_found.connect(self._update_found)
         n.update_ready.connect(self._install_update)
         n.update_progress.connect(lambda percent: self.bar.face_work(f"Downloading the update, {percent}%", can_stop=False))
@@ -186,7 +189,7 @@ class Assistant(QObject):
     def start_listening(self) -> None:
         if self.listening or self.busy or not self.settings.voice:
             return
-        if not models.SPEECH[self.settings.voice_language].ready:
+        if not models.SPEECH[self.settings.voice_language].ready and not self._cloud_voice():
             self.bar.face_answer("That speech model isn't on this laptop yet. Open Settings to download it.", stay=True)
             return
         try:
@@ -208,19 +211,51 @@ class Assistant(QObject):
 
         def work():
             try:
-                self.news.heard.emit(self.listener.words(sound, language))
+                self.news.heard.emit(self._understand(sound, language))
             except Exception:
                 log.exception("speech")
                 self.news.finished.emit("Something went wrong while listening. Typing still works.", [], True)
         threading.Thread(target=work, daemon=True).start()
 
-    def _heard(self, text: str) -> None:
-        if text and self._is_instant(text):
-            self.ask(text)
+    def _cloud_voice(self) -> bool:
+        return self.settings.cloud_voice and bool(api_key("gemini"))
+
+    def _understand(self, sound, language: str) -> Heard:
+        """On the laptop first: it knows the commands and nothing leaves. Gemini hears the rest, if the user switched that on."""
+        book, here = self.instant.sentences(language), Heard("")
+        if models.SPEECH[language].ready:
+            here = self.listener.hear(sound, language, book)
+            if here.sure and self._is_instant(here.text):
+                return here
+        ready = prepare(sound)
+        if ready is None or not self._cloud_voice():
+            return here
+        self.news.cloud.emit("Your recording is going to Google Gemini")
+        try:
+            names = [*self.instant.my_sites, *self.hands.apps]
+            said = Gemini(api_key("gemini")).listen(ready, RATE, names)
+            return Heard(said["request"], said["heard"], said["sure"], [] if said["sure"] else here.choices)
+        except BrainError as error:
+            here.note = f"{error} These are the laptop's own words."
+            here.sure = False
+            return here
+        finally:
+            self.news.cloud.emit("")
+
+    def _heard(self, heard: Heard) -> None:
+        if heard.text and self._is_instant(heard.text) and (heard.sure or not heard.choices):
+            self.ask(heard.text)
             return
         # A misheard task could do the wrong thing, so the user sees the words and presses Enter.
-        self.bar.face_ask(text)
-        self.bar.input.setPlaceholderText("Press Enter to do it" if text else "I didn't catch that. Try again, or type.")
+        if heard.text:
+            note = "Did you mean one of these? Or correct the words and press Enter." if heard.choices else \
+                "This is what I heard. Press Enter to do it, or correct it first."
+            self.spoken = heard.text
+            self.bar.face_ask(heard.text, " ".join(filter(None, (heard.note, note))), heard.choices)
+        else:
+            self.bar.face_ask()
+            self.bar.input.setPlaceholderText("I didn't catch that. Try again, or type.")
+        self.bar.show()
         self.bar.activateWindow()
         self.bar.input.setFocus()
 
@@ -257,8 +292,19 @@ class Assistant(QObject):
         laptop = self._laptop()
         self.stopper.begin()
         talk = Talk(confirm=self._confirm, ask=self._question, show=self.news.working.emit, checkpoint=self.stopper.checkpoint)
-        result = Agent(brain, laptop, talk).run(text)
+        try:
+            result = Agent(brain, laptop, talk).run(text, self._spoken_note(text))
+        finally:
+            self.news.cloud.emit("")
         return result.message, [], True
+
+    def _spoken_note(self, text: str) -> str:
+        """Speech gets names wrong, so the model may repair them, but only from names that are really here."""
+        if text != self.spoken:
+            return ""
+        names = ", ".join([*self.instant.my_sites, *sorted(self.hands.apps)][:80])
+        return ("(The task was spoken and written down by a speech model, so words can be misheard and English names can be in "
+                f"Malayalam letters. Names on this laptop: {names}. If you can't tell what was meant, use ask.)")
 
     def _show_working(self) -> None:
         self.frame.appear()
@@ -267,17 +313,29 @@ class Assistant(QObject):
         self._hide_from_pictures(self.bar)
 
     def _brain(self):
-        if self.settings.brain == "claude":
+        code, here = self.settings.brain, ollama.Ollama(self.settings.laptop_model)
+        if code == "laptop":
+            if not here.is_running():
+                raise BrainError("That needs the AI model, and Ollama isn't running. Open Settings to set it up.")
+            if not here.has_model():
+                raise BrainError("That needs the AI model, and it isn't on this laptop yet. Open Settings and press Download.")
+            return here
+        if not (key := api_key(code)):
+            raise BrainError("The AI you chose needs your key. Add it in Settings, or choose the one on your laptop.")
+        brain, who = self._cloud_brain(code, key)
+        self.news.cloud.emit(f"Working with {brain.name}. What's in the window goes to {who}.")
+
+        def tell(line: str) -> None:
+            self.news.cloud.emit("")
+            self.news.working.emit(line)
+        return Careful(brain, here, tell)
+
+    @staticmethod
+    def _cloud_brain(code: str, key: str):
+        if code == "claude":
             from .brains.claude import Claude
-            if not (key := api_key()):
-                raise BrainError("Claude needs an API key. Add it in Settings, or switch back to the free model.")
-            return Claude(key)
-        brain = ollama.Ollama(self.settings.laptop_model)
-        if not brain.is_running():
-            raise BrainError("That needs the AI model, and Ollama isn't running. Open Settings to set it up.")
-        if not brain.has_model():
-            raise BrainError("That needs the AI model, and it isn't on this laptop yet. Open Settings and press Download.")
-        return brain
+            return Claude(key), "Anthropic"
+        return {"gemini": Gemini, "openrouter": OpenRouter}[code](key), PROVIDERS[code].company
 
     def _laptop(self) -> WindowsLaptop:
         if not hasattr(self, "_real_laptop"):
@@ -318,13 +376,27 @@ class Assistant(QObject):
             self.window = SettingsWindow(
                 self.settings, jobs,
                 lambda: "running" if brain.is_running() else "stopped" if ollama.installed_program() else "missing",
-                ollama.start, api_key, set_api_key, lambda: self.check_updates(asked=True))
+                ollama.start, api_key, set_api_key, lambda: self.check_updates(asked=True), self._check_key)
             self.window.saved.connect(self._settings_saved)
         self.bar.hide()
         self.window.refresh()
         self.window.show()
         self.window.raise_()
         self.window.activateWindow()
+
+    def _check_key(self, code: str, typed: str, mail: Mail) -> None:
+        """Ask the service whether it takes this key. Nothing about the user's work is sent."""
+        def work():
+            try:
+                key = typed or api_key(code)
+                words = self._cloud_brain(code, key)[0].check() if key else "Paste your key first."
+            except BrainError as error:
+                words = str(error)
+            except Exception:
+                log.exception("key")
+                words = "I couldn't check it just now."
+            mail.finished.emit(words)
+        threading.Thread(target=work, daemon=True).start()
 
     @staticmethod
     def _job(is_ready, fetch) -> Job:

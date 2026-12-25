@@ -100,21 +100,25 @@ class Bar(QWidget):
 
         self.step = label("", "step")
         self.why = label("", "soft")
+        self.cloud = label("", "cloud")  # shown whenever something goes to the internet
         self.answer = QLineEdit(placeholderText="Your answer")
         self.answer.setProperty("kind", "field")
         self.answer.returnPressed.connect(lambda: self._reply(self.answer.text().strip() or None))
         self.buttons = QWidget()
         QHBoxLayout(self.buttons).setContentsMargins(0, 4, 0, 0)
-        for part in (self.step, self.why, self.answer, self.buttons):
+        for part in (self.step, self.why, self.answer, self.buttons, self.cloud):
             body.addWidget(part)
         self.face_ask()
 
     # --- the five faces ---
 
-    def face_ask(self, text: str = "") -> None:
-        self._set(look.LEAF, self.input, self.gear, *((self.lang, self.mic) if self._voice else ()))
+    def face_ask(self, text: str = "", heard: str = "", choices: list[str] = ()) -> None:
+        """Empty, or with what was heard: the user presses Enter, corrects it, or picks what they meant."""
+        self._set(look.LEAF, self.input, self.gear, *((self.lang, self.mic) if self._voice else ()), *((self.why,) if heard else ()))
         self.input.setText(text)
         self.input.setPlaceholderText(HINT)
+        self.why.setText(heard)
+        self._add_buttons(*((_shown(choice), "", lambda c=choice: self.asked.emit(c)) for choice in choices))
         self._place(low=False)
 
     def face_listen(self) -> None:
@@ -163,6 +167,11 @@ class Bar(QWidget):
             QTimer.singleShot(max(2500, 60 * len(message)), lambda shown=message: self._leave(shown))
 
     # --- helpers ---
+
+    def set_cloud(self, words: str) -> None:
+        self.cloud.setText(words)
+        self.cloud.setVisible(bool(words))
+        self._place(low=self.halt.isVisible() or self.step.isVisible())
 
     def set_voice(self, on: bool, language: str) -> None:
         self._voice = on
@@ -223,3 +232,7 @@ class Bar(QWidget):
             self.hide()
         else:
             super().keyPressEvent(event)
+
+
+def _shown(command: str) -> str:
+    return command[:1].upper() + command[1:]

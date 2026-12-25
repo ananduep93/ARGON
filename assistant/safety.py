@@ -100,6 +100,23 @@ def check(action: Action, screen: Screen, request: str, label: str = "") -> Verd
     return _check_click(element, screen, label)
 
 
+MONEY_PAGE = re.compile(r"\bbank(?:ing)?\b|net\s*banking|\bupi\b|paytm|phonepe|google pay|\bgpay\b|paypal|razorpay|billdesk|"
+                        r"payment|check\s*out|credit card|debit card|digilocker|incognito|inprivate|private browsing", re.IGNORECASE)
+
+
+def is_private(screen: Screen) -> bool:
+    """True for a window that must never go to a model on the internet: one with a box for a password,
+    code or card, a page about money, or a private browser window."""
+    if screen.process.lower() in OFF_LIMITS or MONEY_PAGE.search(screen.title):
+        return True
+    for e in screen.elements:
+        if e.is_password or (e.can_type and SECRET_FIELD.search(f"{e.name} {e.help}")):
+            return True
+        if e.can_type and "address" in e.name.lower() and MONEY_PAGE.search(e.value):
+            return True
+    return False
+
+
 def _check_click(element: Element | None, screen: Screen, label: str) -> Verdict:
     names = " ".join(filter(None, [label, element and element.name, element and element.help])).strip()
     if element is not None and (element.is_password or (element.can_type and SECRET_FIELD.search(names))):

@@ -5,9 +5,20 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QObject, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QCheckBox, QFrame, QHBoxLayout, QLineEdit, QProgressBar, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QFrame,
+    QHBoxLayout,
+    QLineEdit,
+    QProgressBar,
+    QRadioButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
 
 from .. import APP_NAME, VERSION
+from ..brains.cloud import PROVIDERS
 from ..models import BRAINS, SPEECH, readable
 from . import look
 from .bar import button, label
@@ -85,12 +96,59 @@ class Mail(QObject):
     finished = Signal(str)
 
 
+CLAUDE_PAGE = "https://console.anthropic.com/settings/keys"
+
+
+class Service(QFrame):
+    """One AI model on the internet: a choice, what it means, and the user's own key for it."""
+
+    def __init__(self, code: str, title: str, facts: str, page: str, has_key: bool, check: Callable[[str, str, "Mail"], None]):
+        super().__init__()
+        self.code, self._check = code, check
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 6, 0, 6)
+        box.setSpacing(4)
+        self.choice = QRadioButton(title)
+        self.note = label(facts, "soft")
+        self.key = QLineEdit(echoMode=QLineEdit.EchoMode.Password)
+        self.key.setProperty("kind", "field")
+        self.key.setPlaceholderText("Key saved in Windows Credential Manager" if has_key else "Paste your key here")
+        self.key.setAccessibleName(f"Key for {title}")
+        self.result = label("", "soft")
+        self.result.hide()
+        row = QHBoxLayout()
+        row.addWidget(self.key, 1)
+        row.addWidget(button("Get a key", "quiet", lambda: QDesktopServices.openUrl(QUrl(page))))
+        self.try_it = button("Check key", "", self._pressed)
+        row.addWidget(self.try_it)
+        for part in (self.choice, self.note):
+            box.addWidget(part)
+        box.addLayout(row)
+        box.addWidget(self.result)
+
+    def _pressed(self) -> None:
+        self.try_it.setEnabled(False)
+        self.say("Checking")
+        self._mail = Mail(self)
+        self._mail.finished.connect(self._checked)
+        self._check(self.code, self.key.text().strip(), self._mail)
+
+    def _checked(self, words: str) -> None:
+        self.try_it.setEnabled(True)
+        self.say(words)
+
+    def say(self, words: str) -> None:
+        self.result.setText(words)
+        self.result.setVisible(bool(words))
+
+
 class SettingsWindow(QWidget):
     saved = Signal()
 
     def __init__(self, settings, jobs: dict[str, Job], ollama_state: Callable[[], str], start_ollama: Callable[[], None],
-                 get_key: Callable[[], str | None], set_key: Callable[[str | None], None],
-                 check_updates: Callable[[], None] = lambda: None):
+                 get_key: Callable[[str], str | None], set_key: Callable[[str, str | None], None],
+                 check_updates: Callable[[], None] = lambda: None,
+                 check_key: Callable[[str, str, Mail], None] = lambda code, key, mail: None):
         super().__init__()
         self.settings, self._ollama_state, self._start_ollama = settings, ollama_state, start_ollama
         self._get_key, self._set_key = get_key, set_key
@@ -131,28 +189,35 @@ class SettingsWindow(QWidget):
         self.rows = [Row(brain.title, f"{readable(brain.size)}. By {brain.maker}, {brain.licence} licence.", jobs["brain"])]
         self.body.addWidget(self.rows[0])
 
-        self._section("Voice", "The microphone is open only while you hold Ctrl + Alt + Space or the talk button. Your "
-                               "voice is turned into words on this laptop.")
+        self._section("Voice", "The microphone is open only while you hold Ctrl + Alt + Space or the talk button. These two "
+                               "models turn your voice into words on this laptop.")
         self.voice = QCheckBox("Let me talk instead of typing")
         self.voice.setChecked(settings.voice)
         self.body.addWidget(self.voice)
-        notes = {"en": "", "ml": " Expect mistakes: check the words before you press Enter."}
+        notes = {"en": "", "ml": " It knows your app names, and it asks when it isn't sure."}
         for code, speech in SPEECH.items():
             facts = f"{readable(speech.size)}. By {speech.maker}, {speech.licence} licence.{notes[code]}"
             row = Row(speech.title, facts, jobs[code])
             self.rows.append(row)
             self.body.addWidget(row)
 
-        self._section("Claude instead of the free model", "Better at long tasks, but every step costs money on your own "
-                      "Anthropic API key. Your task, the words in the window in front and sometimes a picture of it go "
-                      "to Anthropic.")
-        self.claude = QCheckBox("Use Claude for multi-step tasks")
-        self.claude.setChecked(settings.brain == "claude")
-        self.key = QLineEdit(echoMode=QLineEdit.EchoMode.Password)
-        self.key.setProperty("kind", "field")
-        self.key.setPlaceholderText("Saved in Windows Credential Manager" if get_key() else "Anthropic API key")
-        self.body.addWidget(self.claude)
-        self.body.addWidget(self.key)
+        self._section("Which AI chooses the steps", "The one on your laptop is private. The others are on the internet and need "
+                      "your own key. They get your request, the words in the window in front and sometimes a picture of it. "
+                      "Windows with a password, bank or card box are never sent. When a free limit or the internet runs out, the "
+                      "one on your laptop goes on.")
+        self.on_laptop = QRadioButton(f"{brain.title}, on this laptop")
+        self.on_laptop.setChecked(True)
+        self.body.addWidget(self.on_laptop)
+        self.services: dict[str, Service] = {}
+        for code, p in PROVIDERS.items():
+            kept = "Google" if code == "gemini" else "They"
+            facts = f"{p.note} {kept} may keep what is sent and use it to improve AI models."
+            self._service(code, p.title, facts, p.key_page, check_key)
+        self._service("claude", "Claude", "Not free: every step costs money on your own Anthropic key.", CLAUDE_PAGE, check_key)
+        self.cloud_voice = QCheckBox("Let Gemini listen too, when I talk. My recording goes to Google. Best for Malayalam mixed "
+                                     "with English.")
+        self.cloud_voice.setChecked(settings.cloud_voice)
+        self.body.addWidget(self.cloud_voice)
 
         self._section("Start and updates", "")
         self.start = QCheckBox("Start with Windows, quietly in the tray")
@@ -183,6 +248,32 @@ class SettingsWindow(QWidget):
         if words:
             self.body.addWidget(label(words, "soft"))
 
+    def _service(self, code: str, title: str, facts: str, page: str, check_key) -> None:
+        made = Service(code, title, facts, page, bool(self._get_key(code)), check_key)
+        self.services[code] = made
+        self.body.addWidget(made)
+        made.choice.setAutoExclusive(False)  # they sit in different boxes, so we keep them to one choice ourselves
+        made.choice.setChecked(self.settings.brain == code)
+        made.choice.toggled.connect(lambda on, c=code: self._chosen(c) if on else self._keep_one())
+        if made.choice.isChecked():
+            self.on_laptop.setChecked(False)
+        if len(self.services) == 1:
+            self.on_laptop.setAutoExclusive(False)
+            self.on_laptop.toggled.connect(lambda on: self._chosen("laptop") if on else self._keep_one())
+
+    def _chosen(self, code: str) -> None:
+        self.on_laptop.setChecked(code == "laptop")
+        for other, service in self.services.items():
+            service.choice.setChecked(other == code)
+
+    def _keep_one(self) -> None:
+        if not self.on_laptop.isChecked() and not any(s.choice.isChecked() for s in self.services.values()):
+            self.on_laptop.setChecked(True)
+
+    @property
+    def brain(self) -> str:
+        return next((code for code, service in self.services.items() if service.choice.isChecked()), "laptop")
+
     def refresh(self) -> None:
         state = self._ollama_state()
         self.engine_note.setText({
@@ -209,25 +300,31 @@ class SettingsWindow(QWidget):
             self.refresh()  # they may have just installed Ollama
 
     def save(self) -> None:
-        typed = self.key.text().strip()
         problem = ""
-        if self.claude.isChecked() and not typed and not self._get_key():
-            problem = "Claude needs an API key first. Add it above, or switch Claude off."
-        elif self.voice.isChecked() and not any(row.job.is_ready() for row in self.rows[1:]):
+        needed = [self.brain] if self.brain != "laptop" else []
+        if self.voice.isChecked() and self.cloud_voice.isChecked() and "gemini" not in needed:
+            needed.append("gemini")
+        for code in needed:
+            if not self.services[code].key.text().strip() and not self._get_key(code):
+                problem = f"{self.services[code].choice.text()} needs your key first. Paste it above, or choose the one on your laptop."
+        has_speech = any(row.job.is_ready() for row in self.rows[1:])
+        if not problem and self.voice.isChecked() and not has_speech and not self.cloud_voice.isChecked():
             problem = "Talking needs one of the two speech models. Download one, or switch it off."
         self.problem.setText(problem)
         self.problem.setVisible(bool(problem))
         if problem:
             return
-        if typed:
-            self._set_key(typed)
-            self.key.clear()
+        for code, service in self.services.items():
+            if typed := service.key.text().strip():
+                self._set_key(code, typed)
+                service.key.clear()
+                service.key.setPlaceholderText("Key saved in Windows Credential Manager")
         s = self.settings
-        s.brain = "claude" if self.claude.isChecked() else "laptop"
+        s.brain, s.cloud_voice = self.brain, self.cloud_voice.isChecked()
         s.voice, s.start_with_windows, s.set_up = self.voice.isChecked(), self.start.isChecked(), True
         s.look_for_updates = self.updates.isChecked()
         ready = [code for code, row in zip(SPEECH, self.rows[1:], strict=True) if row.job.is_ready()]
-        if s.voice and s.voice_language not in ready:
+        if s.voice and ready and not s.cloud_voice and s.voice_language not in ready:
             s.voice_language = ready[0]
         s.save()
         self.saved.emit()

@@ -20,6 +20,8 @@ if sys.platform == "win32":
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 from test_agent import PretendLaptop, Script, step  # noqa: E402
 
+from assistant.speech import Heard  # noqa: E402
+
 
 @pytest.fixture
 def app(monkeypatch, tmp_path):
@@ -111,11 +113,57 @@ def test_the_model_can_ask_something(app):
 
 
 def test_a_heard_task_waits_for_enter_but_a_heard_command_runs(app):
-    app.news.heard.emit("reply to Arun that I am late")
+    app.news.heard.emit(Heard("reply to Arun that I am late"))
     assert until(lambda: app.bar.input.text() == "reply to Arun that I am late")
     assert not app.busy
-    app.news.heard.emit("ക്രോം തുറക്കൂ")
+    app.news.heard.emit(Heard("ക്രോം തുറക്കൂ"))
     assert until(lambda: app.hands_.did == ["c"])
+
+
+def test_an_unsure_command_shows_choices_and_waits(app):
+    app.news.heard.emit(Heard("ക തുറക്കോ", "ക തുറക്കോ", choices=["open Google Chrome", "open Paint"]))
+    assert until(lambda: "Did you mean" in app.bar.why.text())
+    assert app.hands_.did == [] and app.bar.input.text() == "ക തുറക്കോ"
+    press(app, "Open Google Chrome")
+    assert until(lambda: app.hands_.did == ["c"])
+
+
+def test_a_spoken_task_tells_the_model_the_names_here(app):
+    script = Script(step("done", text="Okay."))
+    app._brain = lambda: script
+    app.news.heard.emit(Heard("message arun on vatsap"))
+    assert until(lambda: app.bar.input.text() == "message arun on vatsap")
+    app.ask(app.bar.input.text())
+    assert until(lambda: script.messages and not app.busy)
+    assert "misheard" in script.messages[0] and "Google Chrome" in script.messages[0]
+
+
+def test_the_cloud_is_used_only_when_chosen_and_it_shows(app, monkeypatch):
+    module = sys.modules["assistant.app"]
+    monkeypatch.setattr(module, "api_key", lambda code: "k")
+    assert not app._cloud_voice()  # a key alone switches nothing on
+    app.settings.brain = "gemini"
+    brain = app._brain()
+    assert brain.name == "Gemini"
+    assert until(lambda: "goes to Google" in app.bar.cloud.text())
+    monkeypatch.setattr(module, "api_key", lambda code: None)
+    with pytest.raises(module.BrainError, match="needs your key"):
+        app._brain()
+
+
+def test_when_gemini_cannot_listen_the_laptops_words_stay(app, monkeypatch):
+    import numpy as np
+    module = sys.modules["assistant.app"]
+    monkeypatch.setattr(module, "api_key", lambda code: "k")
+    monkeypatch.setattr(type(module.models.SPEECH["en"]), "ready", True)
+    monkeypatch.setattr(app.listener, "hear", lambda *_: Heard("reply hi", "reply hi", sure=False))
+
+    def away(*_):
+        raise module.BrainError("Limit.")
+    monkeypatch.setattr(module.Gemini, "listen", away)
+    app.settings.cloud_voice = True
+    heard = app._understand(np.ones(16000, np.float32) * np.sin(np.arange(16000)), "en")
+    assert heard.text == "reply hi" and "Limit." in heard.note and not heard.sure
 
 
 def test_a_crash_is_written_down_and_the_app_lives_on(app):
@@ -127,14 +175,16 @@ def test_a_crash_is_written_down_and_the_app_lives_on(app):
 
 
 def test_settings_open_and_save(app, monkeypatch):
-    monkeypatch.setattr(sys.modules["assistant.app"], "api_key", lambda: None)
+    monkeypatch.setattr(sys.modules["assistant.app"], "api_key", lambda code: None)
     monkeypatch.setattr("assistant.brains.ollama.Ollama.is_running", lambda self: False)
     app.open_settings()
     window = app.window
-    window.claude.setChecked(True)
+    window.services["gemini"].choice.setChecked(True)
+    assert window.brain == "gemini" and not window.on_laptop.isChecked()
     window.save()
-    assert window.isVisible() and "API key" in window.problem.text()
-    window.claude.setChecked(False)
+    assert window.isVisible() and "needs your key" in window.problem.text()
+    window.on_laptop.setChecked(True)
+    assert window.brain == "laptop"
     window.voice.setChecked(True)
     window.save()
     assert "speech models" in window.problem.text()
