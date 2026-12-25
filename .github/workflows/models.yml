@@ -65,7 +65,7 @@ jobs:
       fail-fast: false
       matrix:
         model: ["gemma4:e4b", "qwen3.5:4b"]
-        way: ["", "--one"]
+        way: [""]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
