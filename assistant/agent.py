@@ -13,7 +13,7 @@ from typing import Protocol
 
 from .actions import CHECK_SCHEMA, KEYS, KINDS, MOST_AT_ONCE, PLAN_SCHEMA, POINT_SCHEMA, SCHEMA, Action, BadAnswer
 from .hearing import hints
-from .safety import Rule, check, is_private
+from .safety import Rule, check, is_private, is_search_box
 from .screen import Element, Screen
 
 MAX_STEPS = 20
@@ -283,7 +283,7 @@ class Agent:
         if action.kind == "type" and not any(_has_text(e, action.text) for e in after.elements if e.can_type):
             return f"{words}: I can't see the text in the box", changed
         changed = changed or action.kind == "open_app" and _is_front(after, action.text)
-        return f"{words}: {'ok' if changed else 'nothing changed on the screen'}", changed
+        return f"{words}: {'ok' + _what_came(element, screen, after) if changed else 'nothing changed on the screen'}", changed
 
     def _settled(self, before: Screen, action: Action) -> Screen:
         """Look again and again until the window has reacted and stopped changing, so the next look is not half loaded."""
@@ -362,6 +362,18 @@ def follow_up(action: Action, previous: Action, seen: Screen, now: Screen) -> Ac
     if len(alike) != len(here):
         return None
     return replace(action, target=here[alike.index(planned)].number)
+
+
+def _what_came(element: Element | None, before: Screen, after: Screen) -> str:
+    """What a step did to a switch or a text box, in words. Small models miss it in the list, and then do the step again."""
+    if element is None or element.can_type:
+        return ""
+    if element.state:
+        now = next((e.state for e in after.elements if (e.role, e.name) == (element.role, element.name)), "")
+        return f", it is {now} now" if now else ""
+    filled = {(e.role, e.name) for e in before.elements if e.can_type and e.value and not is_search_box(e)}
+    emptied = any((e.role, e.name) in filled and not e.value for e in after.elements if e.can_type)
+    return ", and the text left the box" if emptied else ""
 
 
 def _is_front(screen: Screen, name: str) -> bool:

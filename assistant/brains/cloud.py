@@ -197,7 +197,7 @@ class Careful:
 
     @property
     def plans(self) -> bool:
-        return getattr(self.cloud, "plans", False) and not (self.private or self._gone)
+        return self.private or self._gone or getattr(self.cloud, "plans", False)
 
     @property
     def harder(self) -> bool:

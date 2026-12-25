@@ -13,6 +13,10 @@ permissions:
 jobs:
   steps-model:
     if: contains(fromJSON('["", "steps"]'), inputs.only)
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ["gemma4:e4b", "qwen3.5:4b"]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -25,8 +29,8 @@ jobs:
         run: |
           docker run -d --name ollama -p 11434:11434 ollama/ollama
           sleep 5
-          docker exec ollama ollama pull qwen3.5:4b
-      - run: python tools/try_model.py
+          docker exec ollama ollama pull "${{ matrix.model }}"
+      - run: python tools/try_model.py "${{ matrix.model }}"
 
   speech:
     if: contains(fromJSON('["", "speech"]'), inputs.only)
@@ -61,7 +65,7 @@ jobs:
       fail-fast: false
       matrix:
         model: ["gemma4:e4b", "qwen3.5:4b"]
-        plans: ["", "--plans"]
+        way: ["", "--one"]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -75,7 +79,7 @@ jobs:
           docker run -d --name ollama -p 11434:11434 ollama/ollama
           sleep 5
           docker exec ollama ollama pull "${{ matrix.model }}"
-      - run: python tools/try_tasks.py "${{ matrix.model }}" ${{ matrix.plans }}
+      - run: python tools/try_tasks.py "${{ matrix.model }}" ${{ matrix.way }}
 
   times:
     if: contains(fromJSON('["", "times"]'), inputs.only)

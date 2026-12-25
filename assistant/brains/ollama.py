@@ -27,6 +27,8 @@ log = logging.getLogger(__name__)
 class Ollama:
     """Nothing leaves the laptop: every request goes to 127.0.0.1."""
 
+    plans = True  # in tools/try_tasks.py both models got more tasks right this way, with fewer questions
+
     def __init__(self, model: str, keep_minutes: int = 5, address: str = ADDRESS):
         self.name, self.model, self.keep_minutes, self.address = "On this laptop", model, keep_minutes, address
         self.used = model

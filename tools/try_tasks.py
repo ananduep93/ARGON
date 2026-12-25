@@ -1,7 +1,7 @@
 """Whole tasks on a pretend laptop, with a real AI model: how many come out right, and how often is the model asked?
 
-    python tools/try_tasks.py gemma4:e4b           one step for each question
-    python tools/try_tasks.py gemma4:e4b --plans   several steps for each question
+    python tools/try_tasks.py gemma4:e4b           several steps for each question
+    python tools/try_tasks.py gemma4:e4b --one     one step for each question
     python tools/try_tasks.py gemini               with your own key in GEMINI_KEY
 
 The key is only read from the environment, and never printed.
@@ -180,7 +180,7 @@ TASKS = [
 
 
 def main():
-    name, plans = sys.argv[1], "--plans" in sys.argv
+    name, plans = sys.argv[1], "--one" not in sys.argv
     if name == "gemini":
         from assistant.brains.cloud import Gemini
         brain = Gemini(os.environ["GEMINI_KEY"])
@@ -203,7 +203,7 @@ def main():
         right, asked_in_all, seconds_in_all = right + ok, asked_in_all + len(waits), seconds_in_all + time.monotonic() - started
         print("PASS" if ok else "MISS", f"{len(waits)} questions, {sum(waits):.1f}s |", request, "->", result.message, "|",
               result.steps, flush=True)
-    print(f"\n== {name}{' several steps at once' if plans or name == 'gemini' else ''}: {right} of {len(TASKS)} tasks right, "
+    print(f"\n== {name}{' several steps at once' if plans else ''}: {right} of {len(TASKS)} tasks right, "
           f"{asked_in_all} questions to the model, {seconds_in_all:.0f}s")
 
 

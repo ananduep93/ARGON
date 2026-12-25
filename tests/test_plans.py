@@ -107,6 +107,14 @@ def test_the_list_of_times(monkeypatch, tmp_path):
     assert len(lines) == times.KEPT and lines[0].endswith("look 0.1 | in all 0.0")
 
 
+def test_the_model_is_told_what_a_switch_and_a_send_did():
+    laptop = PretendLaptop()
+    laptop.app, laptop.message = "chat", "hi"
+    brain = Planner(plan(("click", 3, "")), plan(("done", 0, "ok")))
+    run(brain, laptop, confirm=lambda *_: True)
+    assert "ok, and the text left the box" in brain.messages[1]
+
+
 def test_an_app_that_is_already_in_front_is_not_a_failure():
     laptop = PretendLaptop()
     laptop.app = "chats"
