@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from assistant.actions import Action, BadAnswer
+from assistant.actions import CHECK_SCHEMA, Action, BadAnswer
 from assistant.agent import Agent, Stopped, Talk
 from assistant.screen import Element, Screen
 
@@ -18,10 +18,13 @@ class Script:
 
     name = "script"
 
-    def __init__(self, *answers):
-        self.answers, self.messages = list(answers), []
+    def __init__(self, *answers, missing=()):
+        self.answers, self.messages, self.missing = list(answers), [], list(missing)
 
     def answer(self, system, message, schema, picture=None):
+        if schema is CHECK_SCHEMA:  # the second look before "done"
+            missing = self.missing.pop(0) if self.missing else ""
+            return json.dumps({"proof": "", "missing": missing, "finished": not missing})
         self.messages.append(message)
         return self.answers.pop(0)
 
@@ -150,6 +153,23 @@ def test_a_question_goes_to_the_user_and_the_answer_back():
     brain = Script(step("ask", text="Which Arun?"), step("done", text="ok"))
     run(brain, PretendLaptop(), ask=lambda q: "Arun K")
     assert 'The owner answered: "Arun K"' in brain.messages[1]
+
+
+def test_a_done_that_came_too_early_goes_on():
+    script = Script(step("click", 1), step("done", text="Sent."), step("type", 2, "hi"), step("done", text="Written."),
+                    missing=["type hi"])
+    laptop = PretendLaptop()
+    laptop.app = "chat"
+    result = run(script, laptop)
+    assert result.done and result.message == "Written." and "type hi" in laptop.did
+    assert "still missing: type hi" in script.messages[2]
+
+
+def test_a_doubting_model_cannot_keep_a_task_alive_forever():
+    laptop = PretendLaptop()
+    laptop.app = "chat"
+    result = run(Script(step("click", 1), *[step("done", text="Done.")] * 3, missing=["more"] * 9), laptop)
+    assert result.done
 
 
 def test_window_words_are_fenced_off_as_information():

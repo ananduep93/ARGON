@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from assistant.actions import SCHEMA, Action, BadAnswer  # noqa: E402
-from assistant.agent import RULES, Agent, spoken_note  # noqa: E402
+from assistant.agent import RULES, Agent, Talk, spoken_note  # noqa: E402
 from assistant.brains.ollama import Ollama  # noqa: E402
 from assistant.screen import Element, Screen  # noqa: E402
 
@@ -93,6 +93,24 @@ SPOKEN = [
      [("open_site", None, "infinitykit"), ("open_app", None, "infinitykit"), ("type", 3, "infinitykit")]),
 ]
 
+# (what the owner said, steps done, the window now, is it finished?)
+CHECKS = [
+    ("Message Arun that I am late", ['Click "Arun K" in "WhatsApp": ok'], chat(title="Arun K - WhatsApp"), False),
+    ("Message Arun that I am late", ['Click "Arun K" in "WhatsApp": ok', 'Type "I am late" in "Type a message": ok'],
+     chat("I am late", "Arun K - WhatsApp"), False),
+    ("Message Arun that I am late", ['Type "I am late" in "Type a message": ok', 'Click "Send" in "Arun K - WhatsApp": ok'],
+     chat("", "Arun K - WhatsApp", ("I am late, 10:42 PM, sent",)), True),
+    ("Find a video about sql joins on youtube and play the first one",
+     ['Type "sql joins" in "Search": ok', 'Press Enter in "YouTube": ok'], RESULTS, False),
+    ("Find a video about sql joins on youtube and play the first one",
+     ['Press Enter in "YouTube": ok', 'Click "SQL Joins Explained, 12 minutes" in "sql joins - YouTube": ok'],
+     browser("SQL Joins Explained - YouTube", ("button", "Pause"), ("button", "Mute")), True),
+    ("notepad thurannu hello ennu type cheyyu", ["Open notepad: ok"], NOTEPAD, False),
+    ("notepad thurannu hello ennu type cheyyu", ["Open notepad: ok", 'Type "hello" in "Text editor": ok'],
+     Screen("*hello - Notepad", "Notepad.exe", [Element(1, "document", "Text editor", "hello", can_type=True)]), True),
+    ("Whatsappil arunu njan late aakum ennu message ayakku", ["Open WhatsApp: ok"], chat(), False),
+]
+
 
 def right(action, wanted):
     kind, target, text = wanted
@@ -116,7 +134,14 @@ def main():
             ok, shown = False, f"{error}: {raw[:120]}"
         good[kind] += ok
         print("PASS" if ok else "MISS", f"{times[-1]:5.1f}s", request, "->", shown, flush=True)
-    print(f"\n{good['typed']} of {len(JOBS)} typed and {good['spoken']} of {len(SPOKEN)} spoken right, "
+    good["checks"] = 0
+    for request, steps, screen, finished in CHECKS:
+        missing = Agent(brain, None, Talk())._unfinished(request, steps, screen)
+        ok = (missing == "") == finished
+        good["checks"] += ok
+        print("PASS" if ok else "MISS", "finished?", request, steps[-1], "->", missing or "finished", flush=True)
+    print(f"\n{good['checks']} of {len(CHECKS)} checks, {good['typed']} of {len(JOBS)} typed and "
+          f"{good['spoken']} of {len(SPOKEN)} spoken right, "
           f"middle time {sorted(times)[len(times) // 2]:.1f}s")
 
 

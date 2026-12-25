@@ -77,6 +77,8 @@ class Script:
         self.choose, self.seen = list(choose), []
 
     def answer(self, system, message, schema, picture=None):
+        if "finished" in schema["properties"]:  # the second look before "done"
+            return json.dumps({"proof": "", "missing": "", "finished": True})
         self.seen.append(message)
         action, name, text = self.choose.pop(0)
         number = 0

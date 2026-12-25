@@ -32,6 +32,15 @@ SCHEMA = {
     "required": ["why", "action", "target", "text"],
     "additionalProperties": False,
 }
+CHECK_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "proof": {"type": "string", "description": "the step or the words in the window that show the last part of the task is done"},
+        "missing": {"type": "string", "description": "the next thing still to do, or empty"},
+        "finished": {"type": "boolean"},
+    },
+    "required": ["proof", "missing", "finished"], "additionalProperties": False,
+}
 POINT_SCHEMA = {
     "type": "object",
     "properties": {
