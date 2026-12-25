@@ -28,19 +28,17 @@ MOST = 400
 BROWSERS = {"chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe", "arc.exe"}
 
 
-def _each(found):
-    """The controls that were found. A page that is still loading can take some of them away again."""
+def _each(found, use) -> None:
+    """Hand every control that was found to use(). A page that is still loading can take some of them away again."""
     try:
         many = min(found.Length, MOST)
     except comtypes.COMError:
         return
     for i in range(many):
         try:
-            item = found.GetElement(i)
-            item.GetCachedPropertyValue(RECT)
+            use(found.GetElement(i))
         except comtypes.COMError:
             continue
-        yield item
 
 
 class Reader:
@@ -80,33 +78,35 @@ class Reader:
             found = self.api.ElementFromHandle(hwnd).FindAllBuildCache(UIA.TreeScope_Descendants, self._wanted, self._cache)
         except comtypes.COMError:
             return  # the window closed while we were looking
-        for item in _each(found):
+
+        def note(item) -> None:
             get = item.GetCachedPropertyValue
             kind, name = get(TYPE), (get(NAME) or "").strip()
             left, top, width, height = get(RECT) or (0, 0, 0, 0)
             if width < 2 or height < 2:
-                continue
+                return
             if kind == TEXT:
                 if name and name not in screen.texts and all(e.name != name for e in screen.elements[-3:]):
                     screen.texts.append(name)
-                continue
+                return
             password, read_only = bool(get(PASSWORD)), get(READONLY) is True
             can_type = kind == 50004 and not read_only
             if kind == DOCUMENT:  # Notepad's page can be typed in, a web page can't
                 can_type = not read_only and bool(get(FOCUSABLE)) and screen.process.lower() not in BROWSERS
                 if not can_type:
-                    continue
+                    return
             value = "" if password else (get(VALUE) or "")
             if kind == DOCUMENT and not value:
                 value = self._document_text(item)
             help_text = (get(HELP) or "").strip()
             toggle, has_toggle = get(TOGGLE), kind in (50000, 50002) and bool(get(CAN_TOGGLE))
             if not name and not help_text and not can_type and kind not in (50000, 50002, 50003):
-                continue
+                return
             screen.elements.append(Element(
                 0, ROLES[kind], name, str(value), (int(left), int(top), int(left + width), int(top + height)),
                 password, bool(get(FOCUS)), can_type, ("on" if toggle == 1 else "off") if has_toggle else "",
                 help_text, item))
+        _each(found, note)
 
     @staticmethod
     def _document_text(item) -> str:
@@ -119,16 +119,15 @@ class Reader:
     def focused(self) -> Element | None:
         """The control that the next key would go to. None when Windows can't say."""
         try:
-            item = self.api.GetFocusedElementBuildCache(self._cache)
+            return self._focused()
         except (comtypes.COMError, ValueError):
             return None
+
+    def _focused(self) -> Element | None:
+        item = self.api.GetFocusedElementBuildCache(self._cache)
         if not item:
             return None
         get = item.GetCachedPropertyValue
-        try:
-            get(TYPE)
-        except comtypes.COMError:
-            return None
         kind, password, value = get(TYPE), bool(get(PASSWORD)), get(VALUE) or ""
         can_type = kind in WRITABLE and get(READONLY) is False or kind == 50004 and get(READONLY) is not True
         if kind == DOCUMENT:  # a page in Word or Notepad, but not a web page, where letters are the site's shortcuts
@@ -147,10 +146,12 @@ class Reader:
         except comtypes.COMError:
             return []
         made = []
-        for item in _each(found):
+
+        def note(item) -> None:
             left, top, width, height = item.GetCachedPropertyValue(RECT) or (0, 0, 0, 0)
             made.append(Element(0, "image", (item.GetCachedPropertyValue(NAME) or "").strip(), "",
                                 (int(left), int(top), int(left + width), int(top + height)), handle=item))
+        _each(found, note)
         return made
 
     def where(self, element: Element) -> Element:
