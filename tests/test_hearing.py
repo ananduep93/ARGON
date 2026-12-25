@@ -61,14 +61,14 @@ def test_every_sentence_is_a_command_the_app_understands():
     class Hands:
         apps = dict.fromkeys(NAMES, "id")
     instant = Instant(Hands(), {"InfinityKit": "https://www.infinitykit.online"})
-    for command in {*BOOK.values(), *english(NAMES, SITES, ["Google Chrome"])}:
+    for command in {*BOOK.values(), *english(NAMES, SITES, ["Google Chrome"]).values()}:
         commands = parse(command)
         assert commands and all(c.kind != "open" or instant.target(c.value) for c in commands), command
 
 
 def test_misheard_english_gets_suggestions():
     book = english(NAMES, SITES, ["Google Chrome"])
-    assert "open Chrome" in alike("Holpen Krome", book) and "open Notepad" in alike("Open no pad", book)
+    assert "open Google Chrome" in alike("Holpen Krome", book) and "open Notepad" in alike("Open no pad", book)
     assert alike("I will be late today, tell Arun about it", book) == []
 
 

@@ -41,7 +41,7 @@ WM_HOTKEY, SPACE = 0x0312, 0x20
 CTRL_ALT_ONCE = 0x0002 | 0x0001 | 0x4000
 UNKNOWN = "I don't know that one yet. Try “open Chrome”, “volume 40”, “minimise”, “search cricket score” or “type hello”."
 
-NEAR = "I don't know that one yet. Did you mean this?"
+NEAR = "I don't know that one yet. Did you mean one of these?"
 
 
 class News(QObject):
@@ -353,12 +353,11 @@ class Assistant(QObject):
             self._unknown(heard.text, raw)
 
     def _unknown(self, text: str, heard: str) -> None:
-        near = alike(text, self.instant.known().english, at_least=0.55)
-        if near:
-            self._offer([(c, lambda c=c: self.ask(c, heard=heard)) for c in near], NEAR, heard)
-        else:
-            self.said = heard
-            self._finished(UNKNOWN, [], True)
+        """No command fits. Offer the nearest ones, and the two things that can be done with any words."""
+        near = alike(text, self.instant.known().english, at_least=0.6)[:1]
+        self._offer([*((c, lambda c=c: self.ask(c, heard=heard)) for c in near),
+                     (f"Search Google for “{text}”", lambda: self.ask(text, [Command("search", text, "google")], heard)),
+                     (f"Type “{text}”", lambda: self.ask(text, [Command("type", text)], heard))], NEAR, heard)
 
     # --- the worker thread ---
 

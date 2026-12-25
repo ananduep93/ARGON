@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .hearing import Book, Gap, Gaps, Guess, Known, alike, beginnings, endings, replies, tidy, written
+from .hearing import WORDS, Book, Gap, Gaps, Guess, Known, alike, beginnings, endings, replies, tidy, written
 from .models import SPEECH
 from .router import Command, of_what, parse
 from .words import closeness, key
@@ -103,6 +103,8 @@ def prepare(sound: np.ndarray) -> np.ndarray | None:
 
 # How well a sentence we know must fit the sound, per letter (see hearing.py), to be believed or to be offered.
 SURE, MAYBE, APART = 0.6, 1.0, 0.4  # set on 121 clips, where nothing wrong was believed below 0.67
+AGREED = 1.3  # when the English model heard the same command
+FITS = 0.75  # for the known part of a sentence with free words
 CLOSE = 0.3  # so good a fit that the other model may say something else
 SAME = 0.6  # how alike both models' words must sound to be the same English words
 
@@ -238,23 +240,32 @@ def decide(notes: Notes, known: Known, can_do: Callable[[list[Command]], bool]) 
     here = weigh(notes.malayalam, notes.guesses)
     english = notes.english.strip()
     exact = known.sounds.get(key(english), "") if english else ""
-    wanted = parse(exact or english) if english else None
+    wanted = parse(exact or english, english=True) if english else None
     in_english = Heard(exact or english, english, sure=True, commands=wanted) if wanted and can_do(wanted) else None
+    near = alike(english, known.english) if english else []
     if here.sure:
         # Both can be right about a short English command. When they disagree, the closer fit has to be a very good one.
         if in_english is None or parse(here.text) == wanted or notes.guesses[0].distance <= CLOSE:
             return here
         return Heard(here.text, notes.malayalam, choices=[here.text, in_english.text])
-    if in_english:
+    filled = fill(notes.gaps[0], notes.words[0]) if notes.gaps and notes.words else None
+    clear = filled and notes.gaps[0].distance <= CLOSE and notes.gaps[0].kind not in (c.kind for c in wanted or ())
+    if in_english and not clear:
         return in_english
-    if notes.gaps and notes.words and (said := fill(notes.gaps[0], notes.words[0])) and can_do(said):
-        return Heard(tell(said), notes.malayalam, sure=notes.gaps[0].distance <= SURE, commands=said)
+    if notes.guesses and notes.guesses[0].distance <= AGREED and near[:1] == [notes.guesses[0].command]:
+        return Heard(near[0], english, sure=True)  # neither was sure alone, but both heard the same one
+    if filled and can_do(filled):
+        return Heard(tell(filled), notes.malayalam, sure=notes.gaps[0].distance <= FITS and not _swallowed(filled), commands=filled)
     as_written = parse(notes.malayalam) if notes.malayalam and not here.choices else None  # chains the book doesn't have
     if as_written and can_do(as_written):
         return Heard(notes.malayalam, notes.malayalam, sure=True, commands=as_written)
-    choices = list(dict.fromkeys([*here.choices, *(alike(english, known.english) if english else [])]))[:3]
-    text = notes.malayalam if here.choices or not looks_english(notes) else english
-    return Heard(text, notes.malayalam, choices=choices)
+    text = english if looks_english(notes) and not here.choices else notes.malayalam
+    return Heard(text, text, choices=list(dict.fromkeys([*here.choices, *near]))[:3])
+
+
+def _swallowed(commands: list[Command]) -> bool:
+    """The free words still hold "... തുറന്ന്", so the name of an app before it wasn't understood."""
+    return any(re.search(r"തുറന്ന(?:്|ിട്ട്)", c.value) for c in commands)
 
 
 def looks_english(notes: Notes) -> bool:
@@ -264,12 +275,13 @@ def looks_english(notes: Notes) -> bool:
 
 def is_english(malayalam: str, english: str, sureness: float) -> bool:
     """Were these free words English? Then the English model's spelling is the right one."""
-    return bool(english) and (closeness(malayalam, english) >= 0.75 or (sureness > -0.1 and closeness(malayalam, english) >= 0.4))
+    return bool(english) and sureness > -0.3 and closeness(malayalam, english) >= SAME
 
 
 def fill(gap: Gap, words: tuple[str, str, float]) -> list[Command] | None:
     """The commands of a sentence with free words in it."""
-    said = re.sub(r"[.?!,]+$", "", words[1]).strip() if is_english(*words) else words[0]
+    known = next((word for word, ways in WORDS.items() if any(tidy(words[0]) == tidy(way) for way in ways.split("|"))), "")
+    said = known or (re.sub(r"[.?!,]+$", "", words[1]).strip() if is_english(*words) else words[0].strip(" ്"))
     if not said:
         return None
     kind, name = gap.before or ("", "")

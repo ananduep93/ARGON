@@ -39,6 +39,9 @@ class PretendHands:
     def window(self, way, name=""):
         return self._note("window", way, name)
 
+    def has_window(self, name):
+        return False
+
     def key(self, keys):
         return self._note("key", keys)
 

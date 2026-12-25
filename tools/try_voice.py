@@ -108,6 +108,9 @@ def in_a_room(sound, noise):
 class Laptop:
     apps = dict.fromkeys(APPS, "id")
 
+    def has_window(self, name):
+        return False
+
     def __getattr__(self, name):
         return lambda *what: name
 
@@ -176,6 +179,7 @@ def main():
                  "gaps": [(g.kind, g.before, g.more, g.start, g.end, round(g.distance, 2)) for g in notes.gaps],
                  "words": [(a, b, round(c, 2), round(closeness(a, b), 2)) for a, b, c in notes.words],
                  "got": heard.text, "choices": heard.choices}
+        facts["seconds"] = round(took[-1][0], 2)
         print(result, path.stem, json.dumps(facts, ensure_ascii=False), flush=True)
     for kind, count in counts.items():
         print(kind, count)

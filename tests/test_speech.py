@@ -54,8 +54,8 @@ def test_two_different_answers_are_asked_about():
 def test_free_words_are_kept_as_the_better_model_wrote_them():
     gap = Gap("type", ("app", "Notepad"), "", 10, 30, 0.2)
     heard = decided("നോട്ട്പാഡ് തുറന്ന് ഹലോ എന്ന് ടൈപ്പ് ചെയ്യ്", "Not bad turn", [], [gap], [("ഹലോ", "Hello.", -0.2)])
-    assert heard.sure and heard.commands == [Command("open", "Notepad"), Command("type", "Hello")]
-    heard = decided("നാളെ വരാം എന്ന് ടൈപ്പ് ചെയ്യ്", "", [], [Gap("type", None, "", 0, 9, 0.2)], [("നാളെ വരാം", "Gnarly worm", -0.6)])
+    assert heard.sure and heard.commands == [Command("open", "Notepad"), Command("type", "hello")]
+    heard = decided("നാളെ വരാം എന്ന് ടൈപ്പ് ചെയ്യ്", "", [], [Gap("type", None, "", 0, 9, 0.2)], [("നാളെ വരാം", "Nala Varam", -0.59)])
     assert heard.commands == [Command("type", "നാളെ വരാം")]
 
 
@@ -115,3 +115,20 @@ def test_a_loud_room_does_not_keep_it_open():
     speech = talking((0, 1), (1, 1.5), (0, 3.5))
     state, when = heard_until(Ending(), speech + fan)
     assert state == "done" and when < 4
+
+
+def test_what_the_english_model_makes_of_malayalam_is_no_command():
+    poor = [Guess("close Notepad", "നോട്ട്പാഡ്അടയ്ക്ക്", 0.9)]
+    for english in ("Not a pada adake.", "Volume Quote.", "Come minimize.", "Minimize score.", "Google Poet image search,"):
+        assert not decided("നോട്ട പാട് അടക്കെ", english, poor).sure
+
+
+def test_two_unsure_ears_that_agree_are_sure():
+    heard = decided("ടോസ് നോട്ട പാ", "Close note pad", [Guess("close Notepad", "ക്ലോസ്നോട്ട്പാഡ്", 1.1)])
+    assert heard.sure and heard.text == "close Notepad"
+
+
+def test_an_app_name_that_was_not_understood_is_never_typed():
+    gap = Gap("type", None, "", 0, 20, 0.1)
+    heard = decided("വാർഡ തുറന്ന് ഹലോ എന്ന് ടൈപ്പ് ചെയ്യ്", "", [], [gap], [("വാർഡ തുറന്ന് ഹലോ", "", -9)])
+    assert not heard.sure

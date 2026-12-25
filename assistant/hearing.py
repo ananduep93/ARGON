@@ -46,7 +46,11 @@ WORDS = {
     "Bluetooth": "ബ്ലൂടൂത്ത്", "Wi-Fi": "വൈഫൈ", "SQL": "എസ്ക്യുഎൽ|എസ് ക്യൂ എൽ", "PDF": "പിഡിഎഫ്", "message": "മെസ്സേജ്", "download": "ഡൗൺലോഡ്",
     "type": "ടൈപ്പ്", "search": "സെർച്ച്", "video": "വീഡിയോ", "file": "ഫയൽ", "folder": "ഫോൾഡർ", "notes": "നോട്ട്സ്", "email": "ഇമെയിൽ|മെയിൽ",
     "browser": "ബ്രൗസർ", "tab": "ടാബ്", "screen": "സ്ക്രീൻ", "brightness": "ബ്രൈറ്റ്നസ്", "assignment": "അസൈൻമെന്റ്", "project": "പ്രോജക്ട്",
-    "hello": "ഹലോ", "class": "ക്ലാസ്സ്", "college": "കോളേജ്", "Python": "പൈത്തൺ", "Java": "ജാവ", "React": "റിയാക്ട്", "code": "കോഡ്",
+    "hello": "ഹലോ", "hi": "ഹായ്", "okay": "ഓക്കെ", "bye": "ബൈ", "thank you": "താങ്ക് യു|താങ്ക്യൂ", "thanks": "താങ്ക്സ്",
+    "good morning": "ഗുഡ് മോർണിംഗ്", "good night": "ഗുഡ് നൈറ്റ്", "sorry": "സോറി", "please": "പ്ലീസ്", "SQL joins": "എസ് ക്യു എൽ ജോയിൻസ്",
+    "cricket score": "ക്രിക്കറ്റ് സ്കോർ", "weather": "വെതർ", "news": "ന്യൂസ്", "Kerala PSC": "കേരള പി എസ് സി", "car": "കാർ", "bike": "ബൈക്ക്",
+    "cat": "ക്യാറ്റ്", "dog": "ഡോഗ്", "lion": "ലയൺ", "logo": "ലോഗോ", "wallpaper": "വാൾപേപ്പർ", "Malayalam songs": "മലയാളം സോങ്സ്|മലയാളം സോങ്",
+    "class": "ക്ലാസ്സ്", "college": "കോളേജ്", "Python": "പൈത്തൺ", "Java": "ജാവ", "React": "റിയാക്ട്", "code": "കോഡ്",
     "play": "പ്ലേ",
 }
 FOLDERS = {"downloads": "ഡൗൺലോഡ്സ്|ഡൗൺലോഡ്", "documents": "ഡോക്യുമെന്റ്സ്", "pictures": "പിക്ചേഴ്സ്|ഫോട്ടോസ്", "videos": "വീഡിയോസ്",
@@ -56,6 +60,21 @@ _OPEN = ("തുറക്കൂ|തുറക്ക്|തുറക്കുക|�
 _HAVING = "തുറന്ന്|തുറന്നിട്ട്|ഓപ്പൺ ചെയ്ത്|എടുത്ത്".split("|")
 _SOUND, _DO = ("ശബ്ദം", "വോളിയം", "സൗണ്ട്"), ("ചെയ്യൂ", "ചെയ്യ്", "ആക്ക്", "ആക്കൂ")
 _IT = ("", "ഇത് ", "വിൻഡോ ", "ഈ വിൻഡോ ")
+
+
+# What the speech model often writes for a word when it is said quickly.
+_SLIPS = {"ടൈപ്പ്": "തയപ്പ്|തൈപ്പ്|ടയപ്പ്", "സെർച്ച്": "സെച്ച്|സർച്ച്", "ക്രോം": "കോം", "നോട്ട്പാഡ്": "നോട്ടപ്പാട്|നോറ്റപ്പാട്", "അൺഡു": "അണ്ട്",
+          "എന്റർ": "എന്റ|എന്ത്", "സ്ക്രോൾ": "സ്കോൾ", "ടാബ്": "ടാപ്പ്", "ഫോർട്ടി": "പോർട്ടി", "മിനിമൈസ്": "മിനിമയ്സ്"}
+
+
+def _with_slips(book: dict) -> dict:
+    more = {}
+    for word, ways in _SLIPS.items():
+        for said, meaning in [*book.items(), *more.items()]:
+            if word in said:
+                for way in ways.split("|"):
+                    more[said.replace(word, way)] = meaning
+    return more | book
 
 
 def _said(things: tuple[str, ...], verbs: tuple[str, ...] = ("",)) -> list[str]:
@@ -209,7 +228,7 @@ def sentences(names: list[str], sites: list[str], browsers: list[str]) -> dict[s
                     for way in said(site):
                         for verb in ("എടുക്കൂ", "എടുക്ക്", "തുറക്കൂ", "തുറക്ക്", "ഓപ്പൺ ചെയ്യ്", "ഓപ്പൺ ചെയ്യൂ"):
                             add(f"{first} {having} {way} {verb}", f"open {browser} and open {site}")
-    return book
+    return _with_slips(book)
 
 
 @dataclass(frozen=True)
@@ -253,7 +272,7 @@ def beginnings(names: list[str], browsers: list[str]) -> dict[str, tuple[str, st
                         for place, places in _PLACES.items():
                             for there in places.split("|"):
                                 book.setdefault(tidy(f"{way} {having} {there}"), ("browser place", f"{name}|{place}"))
-    return book | {tidy("ടൈപ്പ്"): ("type", ""), tidy("സെർച്ച്"): ("search", ""), tidy("സെർച്ച് ഫോർ"): ("search", "")}
+    return _with_slips(book | {tidy("ടൈപ്പ്"): ("type", ""), tidy("സെർച്ച്"): ("search", ""), tidy("സെർച്ച് ഫോർ"): ("search", "")})
 
 
 def endings() -> dict[str, tuple[str, str]]:
@@ -267,7 +286,7 @@ def endings() -> dict[str, tuple[str, str]]:
                 book |= {tidy(f"{picture} {middle}{here}{paste}"): ("image", "paste") for paste in _PASTE}
         book |= {tidy(f"{picture} {middle}കോപ്പി {do}"): ("image", "copy") for middle in ("", "സെർച്ച് ചെയ്ത് ") for do in _DO}
         book |= {tidy(f"{picture} സെർച്ച് {do}"): ("image", "show") for do in _DO}
-    return book
+    return _with_slips(book)
 
 
 _ENDINGS = re.compile(r"(?:ിലേക്ക്|ിലെ|ിൽ|ില|ിനെ|ിന്റെ|ിന്|ിനോട്|ിനും|ും|ിലും|ു്|ു)$")
@@ -301,15 +320,34 @@ def hints(text: str, names: list[str], most: int = 6) -> list[tuple[str, str]]:
     return [(piece, name) for _, piece, name in sorted(best)][:most]
 
 
+_ENGLISH_WAYS = {
+    "minimize": "minimize this|minimize this window|minimize the window|minimize it", "maximize": "maximize this window|maximize it",
+    "close the window": "close this window|close window|close it", "close tab": "close this tab|close the tab",
+    "new tab": "open a new tab|open new tab", "copy": "copy this|copy it|copy that", "select all": "select everything",
+    "paste": "paste it|paste here|paste it here|paste this here",
+    "go back": "back", "scroll down": "go down", "scroll up": "go up", "press enter": "enter", "minimize all": "minimize everything",
+    "take a screenshot": "screenshot", "volume up": "increase the volume", "volume down": "decrease the volume|reduce the volume",
+}
+_NUMBERS = dict(zip(range(0, 101, 10), "zero ten twenty thirty forty fifty sixty seventy eighty ninety hundred".split(), strict=True))
+
+
 def english(names: list[str], sites: list[str], browsers: list[str]) -> dict[str, str]:
-    """The same for English, where the router needs no translation."""
+    """The same for English, where the router needs no translation. {what is said: command}"""
     said = ["volume up", "volume down", "mute", "take a screenshot", "pause the music", "next song", "what time is it", "battery",
             "lock the laptop", "show desktop", *(f"open my {folder} folder" for folder in FOLDERS)]
     said += [command for command in _FIXED if command not in said]
     said += [f"{act} {name}" for name in dict.fromkeys([*sites, *names]) for act in ("open", *_WINDOWS)]
-    said += [f"open {name.split(' ', 1)[1]}" for name in names if name.startswith(("Google ", "Microsoft "))]
     said += [f"open {browser} and open {site}" for browser in browsers for site in sites]
-    return {sentence: sentence for sentence in said}
+    book = {sentence: sentence for sentence in said}
+    for command, ways in _ENGLISH_WAYS.items():
+        book |= dict.fromkeys(ways.split("|"), command)
+    for number, word in _NUMBERS.items():
+        book |= dict.fromkeys((f"volume {word}", f"set the volume to {word}"), f"volume {number}")
+    for name in names:
+        if name.startswith(("Google ", "Microsoft ")):
+            for act in ("open", *_WINDOWS):
+                book.setdefault(f"{act} {name.split(' ', 1)[1]}", f"{act} {name}")
+    return book
 
 
 class Book:
@@ -394,6 +432,14 @@ class Gap:
     start: int  # the moments between which the free words were said
     end: int
     distance: float
+    known: int = 1  # letters in the known part
+
+    @property
+    def cost(self) -> float:
+        return self.distance * self.known
+
+
+WORTH = 0.6  # for each letter of a known part
 
 
 class Gaps:
@@ -414,13 +460,13 @@ class Gaps:
             options = [(None, "", 0, 0.0)] + [(self.first.book[f], f, at, c) for f, at, c in fitting]
             for before, said, at, cost in options:
                 if at < moments - back - 1:
-                    found.append(Gap(kind, before, more, at, moments - back, (cost + cost_after) / len(said + last)))
+                    found.append(Gap(kind, before, more, at, moments - back, (cost + cost_after) / len(said + last), len(said + last)))
         for said, at, cost in starts:  # "type hello": nothing after the free words
             kind = self.first.book[said][0]
             if kind in ("type", "search") and at < moments - 2:
-                found.append(Gap(kind, None, "", at, moments, cost / len(said)))
-        # Among about equal ones the longest known part explains most, so it wins.
-        return sorted(found, key=lambda g: (round(g.distance / 0.12), g.end - g.start))[:most]
+                found.append(Gap(kind, None, "", at, moments, cost / len(said), len(said)))
+        # A known part is worth its cost when it fits, because sounds don't look like "നോട്ട്പാഡ് തുറന്ന്" by chance.
+        return sorted(found, key=lambda g: g.cost - WORTH * g.known)[:most]
 
     @staticmethod
     def _best(sentences: list[str], costs: np.ndarray, most: int = 12) -> list[tuple[str, int, float]]:

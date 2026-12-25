@@ -87,6 +87,9 @@ class WindowsHands:
             time.sleep(0.05)
         return False
 
+    def has_window(self, name: str) -> bool:
+        return any(self._fits(name, w) for w in windows.on_taskbar())
+
     def window(self, way: str, name: str = "") -> str:
         if name:
             fitting = [w for w in windows.on_taskbar() if self._fits(name, w)]

@@ -172,9 +172,17 @@ def test_copies_a_picture_and_pastes_it_where_the_user_was(say, chrome, chat, ga
     assert until(lambda: chat.state()["pasted"] == [600, 400])
 
 
-def test_the_real_google_pictures(say, chrome, chat):
-    """Google may refuse a computer in a data centre, so this one only reports."""
+@pytest.mark.parametrize("address", ["", "https://www.bing.com/images/search?q={}"])
+def test_real_pages_of_pictures(say, laptop, chrome, chat, monkeypatch, address):
+    """Google may refuse a computer in a data centre, so this one only reports. Bing's page works in much the same way."""
+    if address:
+        monkeypatch.setattr(instant_module, "PICTURES", address)
     windows.show(chat.window)
     chat.put_cursor("Page")
     outcome = say("open chrome and find an image of a cat, copy it and paste it here")
-    print("   ", outcome.message, chat.state()["pasted"], [windows.title(w) for w in windows.on_taskbar()])
+    print("   ", outcome.message, chat.state()["pasted"])
+    page = next((w for w in windows.on_taskbar() if "cat" in windows.title(w).lower() and w != chat.window), 0)
+    if page:
+        screen = laptop.reader.read(page)
+        print("   ", screen.title, [t[:60] for t in screen.texts[:12]])
+        print("   ", [(p.name[:30], p.rect) for p in laptop.reader.pictures(page)][:12])

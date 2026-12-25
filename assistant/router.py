@@ -182,33 +182,36 @@ _NUMBERS = {w: str(n) for n, w in ((0, "zero"), (10, "ten"), (20, "twenty"), (30
                                   (60, "sixty"), (70, "seventy"), (80, "eighty"), (90, "ninety"), (100, "hundred"))}
 
 
-def parse(text: str) -> list[Command] | None:
-    """The known commands in a sentence, or None if any part of it needs the AI."""
+def parse(text: str, english: bool = False) -> list[Command] | None:
+    """The known commands in a sentence, or None if any part of it needs the AI.
+
+    english leaves out Manglish. A speech model for English writes something for any sound, and "Volume quote" for
+    a Malayalam sentence must not become a command because it looks a little like Manglish."""
     text = text.strip().strip(".?!").strip()
     text = re.sub(r"(?i)\bscreen shot\b", "screenshot", text).replace("സ്ക്രീൻ ഷോട്ട", "സ്ക്രീൻഷോട്ട")
     if re.search(r"(?i)\b(volume|sound)\b", text):  # speech writes "volume to forty"
         text = re.sub(r"(?i)\b(?:one )?(" + "|".join(_NUMBERS) + r")\b", lambda m: _NUMBERS[m[1].lower()], text)
     if not text:
         return None
-    if (found := _picture(text)) or (found := _typing(text)):
+    if (found := _picture(text, english)) or (found := _typing(text, english)):
         return found
     text = re.sub(r"(?i)\s+(?:cheyth(?:u|ittu|itt)|ചെയ്ത്|ചെയ്തിട്ട്)(?=\s+\S)", " cheyyu, ", text)  # "copy cheythu paste cheyyu"
     split = _HAVING_OPENED.sub(" open, ", text)  # "chrome thurannu infinitykit edukku"
-    whole = _one(text) if split == text else None
+    whole = _one(text, english) if split == text else None
     text = split
     if whole and (whole.kind != "open" or not _JOIN.search(text)):
         return [whole]
     parts = [p for p in _JOIN.split(text) if p and p.strip()]
-    commands = [_one(p.strip()) for p in parts]
+    commands = [_one(p.strip(), english) for p in parts]
     if not commands or any(c is None for c in commands):
         return None
     return commands
 
 
-def _typing(text: str) -> list[Command] | None:
+def _typing(text: str, english: bool = False) -> list[Command] | None:
     """Words to write exactly as they were said, and what comes before and after them."""
     if m := _THEN_TYPE.fullmatch(text):
-        before, after = parse(m["head"]), _typing(m["type"])
+        before, after = parse(m["head"], english), _typing(m["type"], english)
         return [*before, *after] if before and after else None
     if m := _TYPE_FIRST.fullmatch(text):
         words, enter = m["words"], False
@@ -216,7 +219,7 @@ def _typing(text: str) -> list[Command] | None:
             words, enter = last["words"], True
         typed = [Command("type", _bare(words))]
         return typed + [Command("key", "enter")] if enter else typed
-    if m := _TYPE_LAST.fullmatch(text):
+    if not english and (m := _TYPE_LAST.fullmatch(text)):
         words, before = m["words"], []
         if split := _HAVING_OPENED.search(words):  # "notepad thurannu hello ennu type cheyyu"
             before, words = parse(words[:split.start()] + " open"), words[split.end():]
@@ -231,15 +234,17 @@ def _bare(words: str) -> str:
     return words.strip().strip("\"“”'‘’").strip()
 
 
-def _picture(text: str) -> list[Command] | None:
+def _picture(text: str, english: bool = False) -> list[Command] | None:
     """'Find a picture of a cat, copy it and paste it here', in one of three languages."""
     if m := _IMAGE.fullmatch(text):
         copy = m["copy"] or text.lower().startswith("copy")
         return [Command("image", _bare(m["a"] or m["b"]), "paste" if m["paste"] else "copy" if copy else "show")]
     for m in _HAVING_OPENED.finditer(text) if (opened := _HAVING_OPENED.search(text)) else _JOIN.finditer(text):
-        before = parse(text[:m.start()] + (" open" if opened else ""))  # "chrome thurannu ...", "open notepad and ..."
-        if before and all(c.kind == "open" for c in before) and (after := _picture(text[m.end():])):
+        before = parse(text[:m.start()] + (" open" if opened else ""), english)  # "chrome thurannu ...", "open notepad and ..."
+        if before and all(c.kind == "open" for c in before) and (after := _picture(text[m.end():], english)):
             return after if _place(before[0].value) == "google" else [*before, *after]
+    if english:
+        return None
     words = [w.strip(".,!?-") for w in text.split()]
     meanings = [_meaning(w) for w in words]
     if "image" not in meanings or not {"copy", "paste", "search"} & set(meanings) or "type" in meanings:
@@ -284,8 +289,8 @@ def _is_manglish(text: str) -> bool:
         or last.startswith(("vekk", "vech", "thapp", "thira"))
 
 
-def _one(text: str) -> Command | None:
-    if not _is_manglish(text) or re.match(r"(?i)search (?:for |\w+ for )", text):
+def _one(text: str, english: bool = False) -> Command | None:
+    if english or not _is_manglish(text) or re.match(r"(?i)search (?:for |\w+ for )", text):
         for pattern, make in _ENGLISH:
             if (m := pattern.fullmatch(text)) and (found := make(m)):
                 return found
@@ -296,7 +301,7 @@ def _one(text: str) -> Command | None:
                     return Command("search", m["q"].strip(), place)
         if m := _OPEN.fullmatch(text):
             return Command("open", m[1].strip())
-    return _manglish(text)
+    return None if english else _manglish(text)
 
 
 def _meaning(word: str) -> str | None:
@@ -373,7 +378,7 @@ def _manglish(text: str) -> Command | None:
     if meanings[len(thing) - 1] == "file":
         return Command("file", " ".join(thing[:-1])) if len(thing) > 1 else None
     if verb == "find":
-        return Command("file", " ".join(thing))
+        return Command("file", " ".join(thing)) if len(thing) <= 4 else None
     if len(thing) > 3:
         return None  # a long sentence is a task, not the name of an app
     return Command("open", " ".join(thing))

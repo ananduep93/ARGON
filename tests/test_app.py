@@ -31,6 +31,7 @@ def app(monkeypatch, tmp_path):
     ctypes.windll.user32.GetAsyncKeyState.return_value = 0
     keys = types.SimpleNamespace(is_down=lambda k: False, mouse_at=lambda: (0, 0), last_own_move=0.0, press=lambda k: None)
     hands = types.SimpleNamespace(apps={"Google Chrome": "c"}, load_apps=lambda: None, did=[])
+    hands.has_window = lambda name: False
     hands.open_id = lambda app_id: hands.did.append(app_id)
     laptop = types.ModuleType("assistant.win.laptop")
     laptop.WindowsHands, laptop.WindowsLaptop = lambda: hands, None
@@ -82,7 +83,7 @@ def test_without_an_ai_an_unknown_request_is_no_error(app, monkeypatch):
     assert until(lambda: "I don't know that one yet" in app.bar.line.text())
     assert not app.busy and not app.frame.isVisible()
     app.ask("opan crome")
-    assert until(lambda: "Did you mean" in app.bar.line.text())
+    assert until(lambda: "id you mean" in app.bar.line.text())
     app._answered("yes" if len(app.offered) == 1 else "1")
     assert until(lambda: app.hands_.did == ["c"])
 
@@ -138,7 +139,7 @@ def test_an_unknown_task_goes_to_the_ai_only_after_a_yes(app):
 def test_an_unsure_command_takes_a_spoken_answer(app):
     unsure = Heard("ക തുറക്കോ", "ക തുറക്കോ", choices=["open Google Chrome", "open YouTube"])
     app._heard(unsure)
-    assert "Did you mean" in app.bar.line.text() and app.hands_.did == []
+    assert "id you mean" in app.bar.line.text() and app.hands_.did == []
     app._answered("yes")  # there are two, so it asks which
     assert app.bar.line.text() == "Which one?" and app.hands_.did == []
     app._answered("1")
@@ -152,8 +153,12 @@ def test_an_unsure_command_takes_a_spoken_answer(app):
 
 
 def test_words_nobody_understands_do_nothing(app):
+    typed = []
+    app.hands_.type = lambda words, patience: typed.append(words) or ""
     app._heard(Heard("നാളെ മഴ പെയ്യും", "നാളെ മഴ പെയ്യും"))
     assert "I don't know that one yet" in app.bar.line.text() and not app.busy and app.hands_.did == []
+    app._answered("2")  # to type it
+    assert until(lambda: typed == ["നാളെ മഴ പെയ്യും"])
 
 
 class PretendMicrophone:

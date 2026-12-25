@@ -73,6 +73,7 @@ class Hands(Protocol):
     # These answer with what went wrong, or with nothing when it worked.
     def wait_open(self, name: str) -> bool: ...
     def window(self, way: str, name: str = "") -> str: ...
+    def has_window(self, name: str) -> bool: ...
     def key(self, keys: str) -> str: ...
     def enter_is_harmless(self) -> bool: ...
     def type(self, text: str, patience: float = 0.5) -> str: ...
@@ -143,7 +144,11 @@ class Instant:
         return None
 
     def can_do(self, commands: list[Command] | None) -> bool:
-        return bool(commands) and all(self._plan(c) is not None for c in commands)
+        return bool(commands) and all(self._plan(c) is not None and (c.kind != "window" or not c.place or self._is_window(c.place))
+                                      for c in commands)
+
+    def _is_window(self, name: str) -> bool:
+        return self.target(name) is not None or bool(self.hands.has_window(name))
 
     def known(self) -> Known:
         """Every spoken command that would work on this laptop. The same object comes back until the apps change."""
