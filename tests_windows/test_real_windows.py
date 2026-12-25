@@ -36,11 +36,11 @@ def test_reads_the_controls(laptop, practice):
 
 def test_types_and_clicks(laptop, practice):
     screen = wait_for(laptop, "Practice Chat")
-    assert laptop.type(by_name(screen, "Type a message", "edit"), "നമസ്കാരം Arun 👋") == ""
+    assert laptop.type(by_name(screen, "Type a message", "edit"), "നമസ്കാരം Arun, late aakum") == ""
     screen = laptop.screen()
-    assert by_name(screen, "Type a message", "edit").value == "നമസ്കാരം Arun 👋"
+    assert by_name(screen, "Type a message", "edit").value == "നമസ്കാരം Arun, late aakum"
     assert laptop.click(by_name(screen, "Send")) == ""
-    assert practice.state()["sent"] == ["നമസ്കാരം Arun 👋"]
+    assert practice.state()["sent"] == ["നമസ്കാരം Arun, late aakum"]
     laptop.click(by_name(laptop.screen(), "Alerts"))
     assert practice.state()["alerts"] is True
     laptop.click(by_name(laptop.screen(), "Meera"))
@@ -104,9 +104,9 @@ def test_notepad(laptop):
     page = next(e for e in screen.elements if e.can_type)
     laptop.type(page, "first line")
     page = next(e for e in laptop.screen().elements if e.can_type)
-    laptop.type(page, " and more")
+    laptop.type(page, " and more 👋 ശരി")
     page = next(e for e in laptop.screen().elements if e.can_type)
-    assert page.value.strip() == "first line and more"  # typing adds, it never wipes what was there
+    assert page.value.strip() == "first line and more 👋 ശരി"  # typing adds, it never wipes what was there
     subprocess.run(["taskkill", "/f", "/im", "notepad.exe"], check=False)
 
 
