@@ -222,29 +222,44 @@ class Assistant(QObject):
         return self.settings.cloud_voice and bool(api_key("gemini"))
 
     def _understand(self, sound, language: str) -> Heard:
-        """On the laptop first: it knows the commands and nothing leaves. Gemini hears the rest, if the user switched that on."""
+        """Known commands first: quick, and nothing leaves the laptop. For the rest a model with better ears listens again:
+        Gemini if the user switched that on, otherwise the one on the laptop, if it can."""
         book, here = self.instant.sentences(language), Heard("")
         if models.SPEECH[language].ready:
             here = self.listener.hear(sound, language, book)
             if here.sure and self._is_instant(here.text):
                 return here
         ready = prepare(sound)
-        if ready is None or not self._cloud_voice():
+        if ready is None:
             return here
+        if not self._cloud_voice():
+            return self._listen_again(ready, here) if language == "ml" else here
         self.news.cloud.emit("Your recording is going to Google Gemini")
         try:
             names = [*self.instant.my_sites, *self.hands.apps]
             said = Gemini(api_key("gemini")).listen(ready, RATE, names)
             return Heard(said["request"], said["heard"], said["sure"], [] if said["sure"] else here.choices)
         except BrainError as error:
+            if language == "ml":
+                here = self._listen_again(ready, here)
             here.note = f"{error} These are the laptop's own words."
             here.sure = False
             return here
         finally:
             self.news.cloud.emit("")
 
+    def _listen_again(self, sound, here: Heard) -> Heard:
+        """The laptop's own AI model writes long mixed sentences down better than the small speech model does."""
+        brain = ollama.best(list(models.BRAINS))
+        if not models.BRAINS[brain.model].hears or not brain.has_model():
+            return here
+        said = brain.listen(sound, RATE, [*self.instant.my_sites, "YouTube", *sorted(self.hands.apps)])
+        if not said or not said["heard"]:
+            return here
+        return Heard(said["request"], said["heard"], choices=here.choices, ask=True)
+
     def _heard(self, heard: Heard) -> None:
-        if heard.text and self._is_instant(heard.text) and (heard.sure or not heard.choices):
+        if heard.text and self._is_instant(heard.text) and not heard.ask and (heard.sure or not heard.choices):
             self.ask(heard.text)
             return
         # A misheard task could do the wrong thing, so the user sees the words and presses Enter.

@@ -75,6 +75,7 @@ class Heard:
     sure: bool = False
     choices: list[str] = field(default_factory=list)  # commands they may have meant, best first
     note: str = ""
+    ask: bool = False  # show the words first, even when they are a command
 
 
 class Listener:

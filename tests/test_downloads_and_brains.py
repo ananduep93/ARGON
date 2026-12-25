@@ -3,13 +3,14 @@
 import hashlib
 import json
 
+import numpy as np
 import pytest
 
 from assistant import models
 from assistant.actions import SCHEMA
 from assistant.brains import BrainError
 from assistant.brains.claude import Claude
-from assistant.brains.ollama import Ollama
+from assistant.brains.ollama import Ollama, best
 from assistant.settings import Settings
 
 DATA = bytes(range(256)) * 9000
@@ -42,6 +43,22 @@ def test_ollama_is_asked_for_one_small_json_answer(server):
     assert Ollama("m", address=server.address).answer("rules", "task", SCHEMA, b"png") == '{"action": "done"}'
     path, body, _ = server.seen[0]
     assert path == "/api/chat" and body["format"] == SCHEMA and body["think"] is False and body["messages"][1]["images"] == ["cG5n"]
+
+
+def test_the_laptops_model_can_listen(server):
+    said = {"heard": "നോട്ട്പാഡ് തുറക്ക്", "request": "Notepad തുറക്ക്", "sure": True}
+    server.answer(lambda *_: (200, {}, json.dumps({"choices": [{"message": {"content": json.dumps(said)}}]}).encode()))
+    assert Ollama("m", address=server.address).listen(np.zeros(1600), 16000, ["Notepad"]) == said
+    sent = server.seen[0][1]["messages"][1]["content"]
+    assert sent[0]["type"] == "input_audio" and "Notepad" in sent[1]["text"]
+    server.answer(lambda *_: (400, {}, b"{}"))  # a model without ears
+    assert Ollama("m", address=server.address).listen(np.zeros(1600), 16000, []) is None
+
+
+def test_the_best_model_that_is_here_is_used(server):
+    server.answer(lambda *_: (200, {}, json.dumps({"models": [{"name": "small"}, {"name": "other"}]}).encode()))
+    assert best(["large", "small"], server.address).model == "small"
+    assert best(["large", "larger"], server.address).model == "large"
 
 
 def test_ollama_problems_read_well(server):

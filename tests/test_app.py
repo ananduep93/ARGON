@@ -166,6 +166,24 @@ def test_when_gemini_cannot_listen_the_laptops_words_stay(app, monkeypatch):
     assert heard.text == "reply hi" and "Limit." in heard.note and not heard.sure
 
 
+def test_the_laptops_own_model_listens_to_long_sentences_and_the_user_sees_them(app, monkeypatch):
+    import numpy as np
+    module = sys.modules["assistant.app"]
+    monkeypatch.setattr(module, "api_key", lambda code: None)
+    monkeypatch.setattr(type(module.models.SPEECH["ml"]), "ready", True)
+    monkeypatch.setattr(app.listener, "hear", lambda *_: Heard("ബോട്ട് പാർഡ് തുറന്ന് ഹലോ"))
+    monkeypatch.setattr(module.ollama, "on_this_laptop", lambda *_: {"gemma4:e4b"})
+    monkeypatch.setattr(module.ollama.Ollama, "listen", lambda self, *_: {"heard": "x", "request": "chrome തുറക്ക്", "sure": True})
+    sound = np.sin(np.arange(16000)).astype(np.float32)
+    heard = app._understand(sound, "ml")
+    assert heard.text == "chrome തുറക്ക്" and heard.ask
+    app.news.heard.emit(heard)
+    assert until(lambda: app.bar.input.text() == "chrome തുറക്ക്")
+    assert not app.busy and app.hands_.did == []
+    monkeypatch.setattr(module.ollama, "on_this_laptop", lambda *_: {"qwen3.5:4b"})  # this one has no ears
+    assert app._understand(sound, "ml").text == "ബോട്ട് പാർഡ് തുറന്ന് ഹലോ"
+
+
 def test_a_crash_is_written_down_and_the_app_lives_on(app):
     app._brain = lambda: 1 / 0
     app.ask("reply hi")

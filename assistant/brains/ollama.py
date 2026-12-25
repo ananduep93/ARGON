@@ -10,6 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import BrainError
+from .listening import HEARD, LISTENING, as_wav, read_heard, text64
 
 ADDRESS = "http://127.0.0.1:11434"
 
@@ -34,6 +35,22 @@ class Ollama:
             "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 800},
         }, timeout=300)
         return reply.get("message", {}).get("content", "")
+
+    def listen(self, sound, rate: int, names: list[str]) -> dict | None:
+        """What was said in a recording, for a model with ears. None when it has none or gives no usable answer."""
+        try:
+            reply = self._post("/v1/chat/completions", {
+                "model": self.model, "temperature": 0, "max_tokens": 600, "reasoning_effort": "none",
+                "response_format": {"type": "json_schema", "json_schema": {"name": "heard", "schema": HEARD}},
+                "messages": [
+                    {"role": "system", "content": LISTENING + "\nWrite every word in Malayalam letters."},
+                    {"role": "user", "content": [
+                        {"type": "input_audio", "input_audio": {"data": text64(as_wav(sound, rate)), "format": "wav"}},
+                        {"type": "text", "text": "Names on this laptop: " + ", ".join(names[:45])}]}],
+            }, timeout=120)
+            return read_heard(reply["choices"][0]["message"]["content"])
+        except (BrainError, KeyError, IndexError, TypeError):
+            return None
 
     def is_running(self) -> bool:
         try:

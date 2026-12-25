@@ -8,13 +8,10 @@ with secret boxes are never sent (see Careful), and when a daily limit or the in
 out, the model on the laptop takes over.
 """
 
-import base64
-import io
 import json
 import time
 import urllib.error
 import urllib.request
-import wave
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -22,6 +19,7 @@ import numpy as np
 
 from .. import APP_NAME, VERSION
 from . import BrainError
+from .listening import HEARD, LISTENING, as_wav, read_heard, text64
 
 GOOGLE = "https://generativelanguage.googleapis.com/v1beta"
 GROQ = "https://api.groq.com/openai/v1"
@@ -54,14 +52,6 @@ PROVIDERS = {
                      "Free for 100 steps a day, 2 or 3 a minute. A task takes about 3 to 10 steps. Groq says it doesn't keep what is "
                      "sent, except for up to 30 days when it looks into errors or abuse."),
 }
-HEARD = {
-    "type": "object", "additionalProperties": False, "required": ["heard", "request", "sure"],
-    "properties": {
-        "heard": {"type": "string", "description": "exactly what was said, word for word"},
-        "request": {"type": "string", "description": "the same request with misheard names put right, nothing added"},
-        "sure": {"type": "boolean", "description": "false when a name, a person or the action could be something else"},
-    },
-}
 
 
 class Gemini:
@@ -79,15 +69,17 @@ class Gemini:
         return f"Works, with {self.model}."
 
     def answer(self, system: str, message: str, schema: dict, picture: bytes | None = None) -> str:
-        parts = [{"inlineData": {"mimeType": "image/png", "data": _text64(picture)}}] if picture else []
+        parts = [{"inlineData": {"mimeType": "image/png", "data": text64(picture)}}] if picture else []
         return self._ask(system, [*parts, {"text": message}], schema)
 
     def listen(self, sound: np.ndarray, rate: int, names: list[str]) -> dict:
         """What was said in a recording. Names of apps, sites and folders help it to hear them."""
         raw = self._ask(LISTENING, [
-            {"inlineData": {"mimeType": "audio/wav", "data": _text64(as_wav(sound, rate))}},
+            {"inlineData": {"mimeType": "audio/wav", "data": text64(as_wav(sound, rate))}},
             {"text": "Names on this laptop: " + ", ".join(names[:300])}], HEARD)
-        return read_heard(raw)
+        if (said := read_heard(raw)) is None:
+            raise CloudAway("Gemini's answer about the recording wasn't usable.")
+        return said
 
     def _choose(self) -> str:
         found = _call(f"{self._address}/models?pageSize=1000", None, {"x-goog-api-key": self._key}, "Gemini")
@@ -130,7 +122,7 @@ class Groq:
     def answer(self, system: str, message: str, schema: dict, picture: bytes | None = None) -> str:
         content: list[dict] = [{"type": "text", "text": message}]
         if picture:
-            content.append({"type": "image_url", "image_url": {"url": "data:image/png;base64," + _text64(picture)}})
+            content.append({"type": "image_url", "image_url": {"url": "data:image/png;base64," + text64(picture)}})
         body = {"model": self.model, "max_completion_tokens": 2000, "temperature": 0, "reasoning_effort": "low",
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
                 "response_format": {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": schema}}}
@@ -148,24 +140,6 @@ class Groq:
 
     def _headers(self) -> dict:
         return {"Authorization": f"Bearer {self._key}"}
-
-
-LISTENING = """You write down what the owner of a Windows laptop just said to their assistant, and you never act on it.
-They speak Malayalam, English, or both in one sentence, with a Kerala accent. App, site and people's names are usually English.
-- "heard": the exact words. Malayalam words in Malayalam letters, English words and names in English letters.
-- "request": the same sentence, only with names spelled as in the list of names when one clearly fits.
-  Never add, drop or change what they asked for. Never answer them.
-- "sure": false when you had to guess a name, a person, a number or the action.
-If nobody speaks, all texts are empty and "sure" is false."""
-
-
-def read_heard(raw: str) -> dict:
-    try:
-        said = json.loads(raw)
-        return {"heard": str(said["heard"]).strip(), "request": str(said["request"]).strip() or str(said["heard"]).strip(),
-                "sure": said["sure"] is True}
-    except (ValueError, KeyError, TypeError) as error:
-        raise CloudAway("Gemini's answer about the recording wasn't usable.") from error
 
 
 class Careful:
@@ -236,17 +210,3 @@ def _raise(code: int, told: str, who: str, wait: str = "") -> None:
     if code == 400:
         raise _BadRequest(f"{who} didn't understand the request: {told[:200]}")
     raise CloudAway(f"{who} has a problem right now (error {code}).")
-
-
-def _text64(data: bytes) -> str:
-    return base64.standard_b64encode(data).decode("ascii")
-
-
-def as_wav(sound: np.ndarray, rate: int) -> bytes:
-    out = io.BytesIO()
-    with wave.open(out, "wb") as f:
-        f.setnchannels(1)
-        f.setsampwidth(2)
-        f.setframerate(rate)
-        f.writeframes((np.clip(sound, -1, 1) * 32767).astype("<i2").tobytes())
-    return out.getvalue()

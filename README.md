@@ -43,7 +43,7 @@ you say yes and only if its SHA-256 is the one GitHub publishes. Settings and AI
 5. `assistant/safety.py` checks every step before it happens.
 6. `assistant/win/uia.py` reads and works the buttons of a window, through the same Windows feature that screen readers use.
 7. `assistant/speech.py` turns your voice into words, and `assistant/hearing.py` holds the sound against every command that would work on
-   this laptop. A clear fit runs, a few possible ones become buttons.
+   this laptop. A clear fit runs, a few possible ones become buttons. Longer sentences are heard again by the Gemma model, if it is here.
 8. `assistant/brains/` holds the AI models: `ollama.py` (free, on the laptop), `cloud.py` (Gemini, and Qwen on Groq, free with
    your own key) and `claude.py` (paid, your own key).
 9. `assistant/updates.py` finds, checks and installs new versions.
