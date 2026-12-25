@@ -72,7 +72,8 @@ A good first change: add your own word to `_STEMS` in `router.py`, and a line fo
 
 | For | Model | Size | Licence |
 |---|---|---|---|
-| Multi-step tasks | Qwen3.5 4B, by Alibaba's Qwen team, run by Ollama | 3.3 GB | Apache 2.0 |
+| Multi-step tasks, fewest mistakes | Gemma 4 E4B, by Google, run by Ollama | 6.6 GB | Apache 2.0 |
+| Multi-step tasks, smaller | Qwen3.5 4B, by Alibaba's Qwen team, run by Ollama | 3.3 GB | Apache 2.0 |
 | English voice | Parakeet TDT 0.6B v2, by NVIDIA, ONNX version by istupakov | 661 MB | CC BY 4.0 |
 | Malayalam voice | IndicConformer, by AI4Bharat, ONNX version by OpenVoiceOS | 138 MB | MIT |
 

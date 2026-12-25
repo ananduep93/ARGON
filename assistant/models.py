@@ -70,8 +70,8 @@ class BrainModel:
 
 # Best first: the app uses the first one that is on the laptop. Marks are from tools/try_model.py.
 BRAINS = {
-    "gemma4:e4b": BrainModel("Gemma 4 E4B", "Google", "Apache 2.0", 9_600_000_000, "The most accurate that fits this laptop."),
-    "qwen3.5:4b": BrainModel("Qwen3.5 4B", "Alibaba's Qwen team", "Apache 2.0", 3_300_000_000, "Smaller, and wrong more often."),
+    "gemma4:e4b": BrainModel("Gemma 4 E4B", "Google", "Apache 2.0", 6_600_000_000, "Made the fewest mistakes in my tests."),
+    "qwen3.5:4b": BrainModel("Qwen3.5 4B", "Alibaba's Qwen team", "Apache 2.0", 3_300_000_000, "Half the size, and wrong more often."),
 }
 
 
