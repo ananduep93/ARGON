@@ -117,7 +117,8 @@ def main():
         if worked:
             delays.append(done[0][0] - last_word)
         result = done[0][1] if worked else f"asks: {here.bar.line.text()} {[c[0] for c in here.offered]}"
-        print(f"{words}  ->  {result}  |  {delays[-1] if worked else 0:.2f}s after the last word  |  "
+        hearing = " ".join(f"{t:.2f}" for t in here.listener.took)
+        print(f"{words}  ->  {result}  |  {delays[-1] if worked else 0:.2f}s after the last word, hearing {hearing}  |  "
               f"in front: {windows.title(windows.in_use())!r}", flush=True)
         here.turn.cancel()
         until(lambda: False, 1.2)

@@ -154,7 +154,7 @@ def main():
         words = path.with_suffix(".txt").read_text("utf-8")
         ready = prepare(load(path))
         started = time.monotonic()
-        notes = listener.notes(ready, known)
+        notes = listener.notes(ready, known, quick=False)
         heard = decide(notes, known, instant.can_do)
         took.append((time.monotonic() - started, len(ready) / RATE))
         kind = path.stem.rsplit("-", 1)[0]

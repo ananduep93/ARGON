@@ -6,8 +6,8 @@ sentence, and nobody should have to choose a language first. decide() puts what 
 
 import re
 import threading
+import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -88,6 +88,16 @@ class Ending:
         return "done" if self.silent >= self.quiet or seconds > self.longest else "speaking"
 
 
+def _trim(sound: np.ndarray, loudest: float) -> np.ndarray:
+    """Leave out most of the quiet before the first word and after the last one. The models need time for every second."""
+    step = RATE // 50
+    frames = sound[: len(sound) // step * step].reshape(-1, step)
+    spoken = np.flatnonzero(np.sqrt((frames**2).mean(axis=1)) > loudest * 0.06)
+    if not len(spoken):
+        return sound
+    return sound[max(0, (spoken[0] - 15) * step):(spoken[-1] + 15) * step]
+
+
 def prepare(sound: np.ndarray) -> np.ndarray | None:
     """Make a recording easy to hear: even loudness, and quiet at both ends.
 
@@ -100,6 +110,7 @@ def prepare(sound: np.ndarray) -> np.ndarray | None:
     loudest = float(np.percentile(np.abs(sound), 99.5))
     if loudest < 0.0008:
         return None  # silence; speech models invent words for it
+    sound = _trim(sound, loudest)
     quiet = np.zeros(int(RATE * 0.6), dtype=np.float32)
     return np.concatenate([quiet, np.clip(sound * (0.4 / loudest), -1, 1), quiet])
 
@@ -144,7 +155,7 @@ class Listener:
         self._lock = threading.Lock()  # one recording at a time
         self._known: Known | None = None
         self._logprobs = None
-        self._both = ThreadPoolExecutor(2)
+        self.took: list[float] = []  # seconds for Malayalam alone, and for everything
 
     def warm_up(self, known: Known) -> None:
         """Load everything before the first command, which would otherwise wait some seconds for it."""
@@ -162,15 +173,17 @@ class Listener:
         with self._lock:
             return decide(self.notes(ready, known), known, can_do)
 
-    def notes(self, ready: np.ndarray, known: Known) -> Notes:
+    def notes(self, ready: np.ndarray, known: Known, quick: bool = True) -> Notes:
         self._study(known)
-        english = self._both.submit(self._write, "en", ready)
-        malayalam = self._both.submit(self._write, "ml", ready)
-        notes = Notes(malayalam.result(), english.result())
+        started = time.monotonic()
+        notes = Notes(self._write("ml", ready))
+        self.took = [time.monotonic() - started]
         if SPEECH["ml"].ready:
             logprobs = self._logprobs
             asr = self._model("ml").asr
             notes.guesses = self._book.listen(logprobs)
+            if quick and notes.guesses and notes.guesses[0].distance <= CLOSE and weigh(notes.malayalam, notes.guesses).sure:
+                return notes  # so clear that the bigger English model couldn't change it
             notes.gaps = [gap for gap in self._gaps.listen(logprobs) if gap.distance <= MAYBE]
             each = len(ready) / len(logprobs)  # samples in one of the model's moments
             free = [written(logprobs[g.start:g.end], asr._vocab, asr._blank_idx) for g in notes.gaps]
@@ -182,6 +195,8 @@ class Listener:
                 piece = ready[max(0, int((gap.start - 2) * each)):int((gap.end + 1) * each)]
                 notes.words.append((free[0],
                                     *self._write_surely(np.pad(piece, int(RATE * 0.4)))))
+        notes.english = self._write("en", ready)
+        self.took.append(time.monotonic() - started)
         return notes
 
     def answer(self, sound: np.ndarray) -> str:
