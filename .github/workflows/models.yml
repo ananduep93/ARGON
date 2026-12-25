@@ -7,43 +7,45 @@ permissions:
   contents: read
 
 jobs:
-  steps-model:
+  second:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: gemma, model: "gemma4:e4b"}
+          - {which: gemma-unsloth, model: "gemma4:e4b"}
+          - {which: qwen, model: "qwen3.5:4b"}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
+      - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc; df -h /
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
       - run: pip install -r requirements.txt
-      - name: Start Ollama with the model
-        run: |
+      - run: |
           docker run -d --name ollama -p 11434:11434 ollama/ollama
           sleep 5
-          docker exec ollama ollama pull qwen3.5:4b
-      - run: python tools/try_model.py
-
-  speech:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - run: pip install -r requirements.txt
-      - name: Libraries only the test clips need
-        run: pip install transformers scipy torch --extra-index-url https://download.pytorch.org/whl/cpu
-      - run: python tools/make_clips.py clips
-      - run: python tools/try_speech.py clips
-
-  cloud:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - run: pip install numpy
-      - run: python tools/try_cloud.py
+          docker exec ollama ollama --version
+          docker exec ollama ollama pull "${{ matrix.model }}" >/dev/null 2>&1
+          docker exec ollama ollama show --modelfile "${{ matrix.model }}" | cut -c1-300 | head -60
+          python - <<'P'
+          import json, urllib.request
+          show = json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:11434/api/show", b'{"model":"${{ matrix.model }}"}')))
+          print("OFFICIAL", {k: str(show.get(k))[:300] for k in show if k not in ("license", "model_info", "tensors", "modelfile")})
+          lines = show["modelfile"].splitlines()
+          out = {k: next((l.split()[1] for l in lines if l.startswith(k.upper() + " ")), None) for k in ("renderer", "parser")}
+          print(out)
+          json.dump({k: v for k, v in out.items() if v}, open("official.json", "w"))
+          P
+          docker exec ollama ollama rm "${{ matrix.model }}"
+      - run: python tools/explore_source.py ${{ matrix.which }} && rm -f part
+      - run: python tools/try_model.py second
+      - run: docker logs ollama 2>&1 | grep -v "GIN" | tail -60
+        if: always()
+      - if: startsWith(matrix.which, 'gemma')
+        run: |
+          pip install -q piper-tts huggingface_hub transformers scipy torch --extra-index-url https://download.pytorch.org/whl/cpu
+          python tools/compare_speech.py clips --make
+          python tools/try_ears.py clips second
