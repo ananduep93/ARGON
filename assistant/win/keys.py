@@ -67,6 +67,13 @@ def write(text: str) -> None:
             time.sleep(0.004)
 
 
+def let_go(seconds: float = 1.5) -> None:
+    """Wait until the shortcut's own keys are up. A held Ctrl would turn typed letters into commands."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end and any(is_down(k) for k in ("ctrl", "alt", "shift", "win")):
+        time.sleep(0.01)
+
+
 def is_down(name: str) -> bool:
     return bool(user32.GetAsyncKeyState(VK[name]) & 0x8000)
 
@@ -86,12 +93,13 @@ def _move(x: int, y: int) -> None:
     user32.SetCursorPos(x, y)
 
 
-def click(x: int, y: int) -> None:
+def click(x: int, y: int, right: bool = False) -> None:
     """Click, then put the pointer back where the user left it."""
+    down, up = (0x0008, 0x0010) if right else (0x0002, 0x0004)
     before = mouse_at()
     _move(x, y)
     time.sleep(0.05)
-    _send(_Input(0, _Either(mouse=_Mouse(0, 0, 0, 0x0002, 0, 0))), _Input(0, _Either(mouse=_Mouse(0, 0, 0, 0x0004, 0, 0))))
+    _send(_Input(0, _Either(mouse=_Mouse(0, 0, 0, down, 0, 0))), _Input(0, _Either(mouse=_Mouse(0, 0, 0, up, 0, 0))))
     time.sleep(0.05)
     _move(*before)
 

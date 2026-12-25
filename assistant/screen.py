@@ -7,6 +7,7 @@ a number:
     [5] button "Search"
 """
 
+import re
 from dataclasses import dataclass, field
 
 Rect = tuple[int, int, int, int]  # left, top, right, bottom, in screen pixels
@@ -65,6 +66,10 @@ class Screen:
         """Two equal fingerprints mean nothing visible has changed."""
         return (self.title, self.process,
                 tuple((e.role, e.name, e.value, e.state, e.has_focus) for e in self.elements), tuple(self.texts))
+
+    def outline(self) -> tuple:
+        """The controls without what is in them. A clock, a counter or a playing video doesn't change it."""
+        return re.sub(r"\d+", "0", self.title), self.process, tuple((e.role, re.sub(r"\d+", "0", e.name)) for e in self.elements)
 
 
 def _short(text: str, limit: int = 70) -> str:

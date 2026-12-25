@@ -17,9 +17,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import APP_NAME, VERSION
+from .. import APP_NAME, VERSION, times
 from ..brains.cloud import PROVIDERS
 from ..models import BRAINS, SPEECH, readable
+from ..settings import Shortcut
 from . import look
 from .bar import button, label
 
@@ -57,7 +58,7 @@ class Row(QFrame):
         box.addLayout(words, 1)
         self.button = button("Download", "", self._pressed)
         box.addWidget(self.button)
-        self._busy = False
+        self._busy = self._failed = False
         self.refresh()
 
     def _pressed(self) -> None:
@@ -73,19 +74,21 @@ class Row(QFrame):
     def progress(self, done: int, total: int) -> None:  # both in thousands of bytes
         self.meter.setRange(0, 1000)
         self.meter.setValue(int(1000 * done / max(1, total)))
-        self.note.setText(f"{readable(done * 1000)} of {readable(total * 1000)}")
+        here = f"{readable(done * 1000)} of {readable(total * 1000)}"
+        self.note.setText(here if done < total else "Almost ready, putting it in place")
 
     def finished(self, problem: str) -> None:
         self._busy = False
         self.meter.hide()
         self.note.setText(problem or self.facts)
+        self._failed = bool(problem)
         self.refresh()
         self.changed.emit()
 
     def refresh(self) -> None:
         if not self._busy:
             ready = self.job.is_ready()
-            self.button.setText("Ready" if ready else "Download")
+            self.button.setText("Ready" if ready else "Try again" if self._failed else "Download")
             self.button.setEnabled(not ready)
 
 
@@ -170,11 +173,22 @@ class SettingsWindow(QWidget):
 
         self.body.addWidget(label(f"Set up {APP_NAME}" if not settings.set_up else f"{APP_NAME} settings", "title"))
         self.body.addWidget(label(
-            "Opening apps, searching, volume and screenshots work now, with no download. Press Ctrl + Alt + Space "
-            "anywhere to start.", "soft"))
+            f"Press {Shortcut.name} anywhere and say what to do. Opening apps, searching, typing, windows, copy and paste, "
+            "pictures and volume need no AI.", "soft"))
 
-        self._section("Multi-step tasks",
-                      "Clicking and typing inside apps needs an AI model. These are free and run on your laptop, so "
+        self._section("Voice", "These two models turn your voice into words on this laptop. With both, you can mix Malayalam and "
+                               "English in one sentence. The microphone is open for one sentence at a time, only after the shortcut.")
+        self.voice = QCheckBox(f"Listen when I press {Shortcut.name}")
+        self.voice.setChecked(settings.voice)
+        self.body.addWidget(self.voice)
+        self.ears: dict[str, Row] = {}
+        for code, speech in SPEECH.items():
+            row = Row(speech.title, f"{readable(speech.size)}. By {speech.maker}, {speech.licence} licence.", jobs[code])
+            self.ears[code] = row
+            self.body.addWidget(row)
+
+        self._section("AI for longer tasks, only if you want it",
+                      "For things no command does, such as finding a chat and answering it. These are free and run on your laptop, so "
                       "nothing you ask leaves it. One is enough. With both here, the first is used.")
         engine = QHBoxLayout()
         self.engine_note = label("", "soft")
@@ -188,19 +202,6 @@ class SettingsWindow(QWidget):
         self.brains = [Row(b.title, f"{b.note} {readable(b.size)}. By {b.maker}, {b.licence} licence.", jobs[name])
                        for name, b in BRAINS.items()]
         for row in self.brains:
-            self.body.addWidget(row)
-
-        self._section("Voice", "The microphone is open only while you hold Ctrl + Alt + Space or the talk button. These two "
-                               "models turn your voice into words on this laptop.")
-        self.voice = QCheckBox("Let me talk instead of typing")
-        self.voice.setChecked(settings.voice)
-        self.body.addWidget(self.voice)
-        self.ears: dict[str, Row] = {}
-        notes = {"en": "", "ml": " It knows your app names, and it asks when it isn't sure."}
-        for code, speech in SPEECH.items():
-            facts = f"{readable(speech.size)}. By {speech.maker}, {speech.licence} licence.{notes[code]}"
-            row = Row(speech.title, facts, jobs[code])
-            self.ears[code] = row
             self.body.addWidget(row)
 
         self._section("Which AI chooses the steps", "The one on your laptop is private. The others are on the internet and need "
@@ -234,6 +235,7 @@ class SettingsWindow(QWidget):
         self.body.addStretch(1)
         end = QHBoxLayout()
         end.addWidget(label(f"Version {VERSION}", "soft"), 1)
+        end.addWidget(button("Step times", "quiet", self._show_times))
         end.addWidget(button("Check for updates", "quiet", check_updates))
         end.addWidget(button("Save", "main", self.save))
         self.body.addLayout(end)
@@ -296,6 +298,14 @@ class SettingsWindow(QWidget):
         else:
             QDesktopServices.openUrl(QUrl(OLLAMA_PAGE))
 
+    def _show_times(self) -> None:
+        """What was slow in the last tasks. The file has kinds of steps and seconds, and none of the user's words."""
+        if times.path().is_file():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(times.path())))
+        else:
+            self.problem.setText("No tasks yet. After one, this shows how many seconds each step took.")
+            self.problem.show()
+
     def changeEvent(self, event) -> None:
         super().changeEvent(event)
         if event.type() == event.Type.ActivationChange and self.isActiveWindow():
@@ -325,8 +335,6 @@ class SettingsWindow(QWidget):
         s.brain, s.cloud_voice = self.brain, self.cloud_voice.isChecked()
         s.voice, s.start_with_windows, s.set_up = self.voice.isChecked(), self.start.isChecked(), True
         s.look_for_updates = self.updates.isChecked()
-        if s.voice and ready and not s.cloud_voice and s.voice_language not in ready:
-            s.voice_language = ready[0]
         s.save()
         self.saved.emit()
         self.hide()

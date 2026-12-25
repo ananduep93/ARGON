@@ -51,8 +51,8 @@ def romanise(text: str) -> str:
             continue
         else:
             out.append(_VOWELS.get(ch) or _SIGNS.get(ch) or _FINALS.get(ch) or ch)
-    # റ്റ is said "tt", as in പാറ്റേൺ (pattern).
-    return "".join(out).replace("rra", "tta").replace("rre", "tte").replace("rri", "tti").replace("rru", "ttu")
+    # റ്റ is said "tt", as in പാറ്റേൺ (pattern), and ന്റ is said "nt", as in എന്റെ (my).
+    return "".join(out).replace("rr", "tt").replace("nr", "nt")
 
 
 _SPELLINGS = [

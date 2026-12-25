@@ -18,6 +18,8 @@ QLabel[kind="head"] {{ font-size: 15px; font-weight: 600; }}
 QLabel[kind="soft"] {{ color: {SOFT}; font-size: 13px; }}
 QLabel[kind="cloud"] {{ color: #1d5fa8; font-size: 13px; }}
 QLabel[kind="step"] {{ font-size: 16px; font-weight: 600; }}
+QLabel[kind="badge"] {{ border: 1px solid #b9c2be; border-radius: 14px; font-weight: 600; }}
+QLabel[kind="badge done"] {{ background: {LEAF}; color: white; border-radius: 14px; font-weight: 600; }}
 QLineEdit {{ background: transparent; border: none; font-size: 17px; padding: 4px 0; selection-background-color: {LEAF}; }}
 QLineEdit[kind="field"] {{ background: {PAPER}; border: 1px solid #b9c2be; border-radius: 7px; font-size: 14px; padding: 6px 9px; }}
 QLineEdit[kind="field"]:focus {{ border: 1px solid {LEAF}; }}
@@ -28,6 +30,7 @@ QPushButton:disabled {{ color: #97a09c; border-color: {FAINT}; }}
 QPushButton[kind="main"] {{ background: {LEAF}; border: 1px solid {LEAF}; color: white; font-weight: 600; }}
 QPushButton[kind="main"]:hover {{ background: {LEAF_DARK}; }}
 QPushButton[kind="main"]:disabled {{ background: #a9bdb6; border-color: #a9bdb6; }}
+QPushButton[kind="row"] {{ text-align: left; padding: 9px 14px; font-size: 15px; }}
 QPushButton[kind="quiet"] {{ border: none; color: {SOFT}; padding: 5px 9px; }}
 QPushButton[kind="quiet"]:hover {{ color: {INK}; background: {WASH}; }}
 QCheckBox, QRadioButton {{ spacing: 9px; }}

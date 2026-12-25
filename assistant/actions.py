@@ -32,6 +32,20 @@ SCHEMA = {
     "required": ["why", "action", "target", "text"],
     "additionalProperties": False,
 }
+# Several steps in one answer, for models that are far away: every question to them costs a wait.
+MOST_AT_ONCE = 6
+PLAN_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "why": {"type": "string", "description": "a few words: what is done, what is missing, what comes next"},
+        "steps": {"type": "array", "description": f"1 to {MOST_AT_ONCE} steps, in order", "items": {
+            "type": "object",
+            "properties": {k: v for k, v in SCHEMA["properties"].items() if k != "why"},
+            "required": ["action", "target", "text"], "additionalProperties": False}},
+    },
+    "required": ["why", "steps"],
+    "additionalProperties": False,
+}
 CHECK_SCHEMA = {
     "type": "object",
     "properties": {
@@ -67,8 +81,28 @@ class Action:
 
     @classmethod
     def from_json(cls, raw: str) -> "Action":
+        return cls.all_from_json(raw)[0]
+
+    @classmethod
+    def all_from_json(cls, raw: str) -> list["Action"]:
+        """One step, or several. A wrong one at the front is an error. A wrong one later ends the list there."""
         try:
             data = json.loads(raw)
+            steps = data["steps"] if "steps" in data else [data]
+            first = cls._made({"why": data.get("why"), **steps[0]})
+        except (ValueError, KeyError, TypeError, IndexError, AttributeError) as error:
+            raise error if isinstance(error, BadAnswer) else BadAnswer(f"not a valid action: {error}") from error
+        found = [first]
+        for step in steps[1:MOST_AT_ONCE]:
+            try:
+                found.append(cls._made(step))
+            except (BadAnswer, TypeError):
+                break
+        return found
+
+    @classmethod
+    def _made(cls, data: dict) -> "Action":
+        try:
             action = cls(str(data["action"]), int(data.get("target") or 0), str(data.get("text") or ""),
                          str(data.get("why") or ""))
         except (ValueError, KeyError, TypeError) as error:

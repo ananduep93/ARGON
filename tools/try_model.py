@@ -13,8 +13,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from assistant.actions import SCHEMA, Action, BadAnswer  # noqa: E402
-from assistant.agent import RULES, Agent, Talk, spoken_note  # noqa: E402
+from assistant.actions import BadAnswer  # noqa: E402
+from assistant.agent import Agent, Talk, spoken_note  # noqa: E402
 from assistant.brains.ollama import Ollama  # noqa: E402
 from assistant.screen import Element, Screen  # noqa: E402
 
@@ -120,18 +120,18 @@ def right(action, wanted):
 
 def main():
     brain = Ollama(sys.argv[1] if len(sys.argv) > 1 else "qwen3.5:4b", keep_minutes=30)
+    brain.plans = "--one" not in sys.argv
     good, times = {"typed": 0, "spoken": 0}, []
     for kind, (request, steps, screen, wanted) in [("typed", j) for j in JOBS] + [("spoken", j) for j in SPOKEN]:
         started, agent = time.monotonic(), Agent(brain, None, None)
         agent._note = "\n" + spoken_note(request, APPS) if kind == "spoken" else ""
-        raw = brain.answer(RULES, agent._message(request, steps, screen), SCHEMA)
-        times.append(time.monotonic() - started)
         try:
-            action = Action.from_json(raw)
-            ok = any(right(action, w) for w in wanted)
-            shown = json.dumps([action.kind, action.target, action.text], ensure_ascii=False)
+            plan = agent._choose(request, steps, screen)  # the first step has to be right, the others are only shown
+            ok = any(right(plan[0], w) for w in wanted)
+            shown = json.dumps([[a.kind, a.target, a.text] for a in plan], ensure_ascii=False)
         except BadAnswer as error:
-            ok, shown = False, f"{error}: {raw[:120]}"
+            ok, shown = False, str(error)
+        times.append(time.monotonic() - started)
         good[kind] += ok
         print("PASS" if ok else "MISS", f"{times[-1]:5.1f}s", request, "->", shown, flush=True)
     good["checks"] = 0

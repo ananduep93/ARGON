@@ -1,4 +1,4 @@
-"""The one box the user talks to. It has five faces: ask, listen, work, question, answer."""
+"""The one box on the screen. It has six faces: listen, choose, work, question, answer, and a line to type in."""
 
 from collections.abc import Callable
 
@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButto
 from . import look
 
 WIDTH = 620
-HINT = "Tell me what to do"
+HINT = "Type what to do"
 
 
 def label(text: str = "", kind: str = "") -> QLabel:
@@ -57,16 +57,16 @@ class Bar(QWidget):
     go_on = Signal()
     replied = Signal(object)  # True, False, some words, or None
     settings = Signal()
-    talk = Signal(bool)  # the microphone button went down or up
-    language = Signal(str)
+    talk = Signal()
+    typing = Signal()  # they would rather type this one
 
     def __init__(self):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        # The user's own window keeps the cursor, so that "type hello" and "paste" go where they were.
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setStyleSheet(look.SHEET)
         self.setWindowIcon(look.icon())
-        self._question = ""
-        self._voice = False
 
         self.card = QFrame(objectName="card")
         outer = QVBoxLayout(self)
@@ -86,15 +86,12 @@ class Bar(QWidget):
         self.line = label()
         self.line.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.meter = Meter()
-        self.lang = button("EN", "quiet", self._switch_language)
-        self.lang.setToolTip("Language you will speak")
-        self.mic = button("Hold to talk", "quiet")
-        self.mic.pressed.connect(lambda: self.talk.emit(True))
-        self.mic.released.connect(lambda: self.talk.emit(False))
+        self.mic = button("Speak", "quiet", self.talk.emit)
+        self.pen = button("Type", "quiet", self.typing.emit)
         self.gear = button("Settings", "quiet", self.settings.emit)
         self.resume = button("Continue", "main", self.go_on.emit)
         self.halt = button("Stop", "", self.stop.emit)
-        for part in (self.badge, self.input, self.line, self.meter, self.lang, self.mic, self.gear, self.resume, self.halt):
+        for part in (self.badge, self.input, self.line, self.meter, self.mic, self.pen, self.gear, self.resume, self.halt):
             top.addWidget(part, 1 if part in (self.input, self.line) else 0)
         body.addLayout(top)
 
@@ -106,26 +103,46 @@ class Bar(QWidget):
         self.answer.returnPressed.connect(lambda: self._reply(self.answer.text().strip() or None))
         self.buttons = QWidget()
         QHBoxLayout(self.buttons).setContentsMargins(0, 4, 0, 0)
-        for part in (self.step, self.why, self.answer, self.buttons, self.cloud):
+        self.rows = QWidget()  # choices one under the other, because names of apps can be long
+        QVBoxLayout(self.rows).setContentsMargins(0, 4, 0, 0)
+        self.rows.layout().setSpacing(6)
+        for part in (self.step, self.why, self.answer, self.rows, self.buttons, self.cloud):
             body.addWidget(part)
         self.cloud.hide()
-        self.face_ask()
+        self.face_listen()
 
-    # --- the five faces ---
-
-    def face_ask(self, text: str = "", heard: str = "", choices: list[str] = ()) -> None:
-        """Empty, or with what was heard: the user presses Enter, corrects it, or picks what they meant."""
-        self._set(look.LEAF, self.input, self.gear, *((self.lang, self.mic) if self._voice else ()), *((self.why,) if heard else ()))
-        self.input.setText(text)
-        self.input.setPlaceholderText(HINT)
-        self.why.setText(heard)
-        self._add_buttons(*((_shown(choice), "", lambda c=choice: self.asked.emit(c)) for choice in choices))
-        self._place(low=False)
+    # --- the faces ---
 
     def face_listen(self) -> None:
-        self.line.setText("Listening. Let go when you finish.")
-        self._set(look.LEAF, self.line, self.meter)
+        self.line.setText("Listening")
+        self.why.setText("Say what to do, in Malayalam or English. I start when you stop talking.")
+        self._set(look.LEAF, self.line, self.why, self.meter, self.pen, self.gear)
         self._place(low=False)
+
+    def face_choose(self, question: str, choices: list[tuple[str, Callable]], heard: str = "", listening: bool = False) -> None:
+        """For when it isn't sure: say or press what was meant."""
+        self.line.setText(question)
+        how = ["Say yes or no.", "Say one, two or no.", "Say one, two, three or no."][len(choices) - 1]
+        self.why.setText(" ".join(filter(None, (heard and f"I heard “{heard}”.", how if listening else ""))))
+        self._set(look.LEAF, self.line, self.pen, *((self.meter,) if listening else ()), *((self.why,) if self.why.text() else ()))
+        no = ("No", "quiet", lambda: self.replied.emit("no"))
+        if len(choices) == 1:
+            self._add_buttons(no, (_shown(choices[0][0]), "main", choices[0][1]))
+        else:
+            for n, (name, do) in enumerate(choices, 1):
+                self.rows.layout().addWidget(button(f"{n}   {_shown(name)}", "row", do))
+            self.rows.show()
+            self._add_buttons(no)
+        self._place(low=False)
+
+    def face_type(self, text: str = "") -> None:
+        """Only for correcting what was misheard, or when the user can't talk."""
+        self._set(look.LEAF, self.input, self.mic, self.gear)
+        self.input.setText(text)
+        self._place(low=False)
+        self.show()
+        self.activateWindow()
+        self.input.setFocus()
 
     def face_work(self, text: str, can_stop: bool = True) -> None:
         self.line.setText(text)
@@ -158,9 +175,10 @@ class Bar(QWidget):
         self.activateWindow()
         self.answer.setFocus()
 
-    def face_answer(self, message: str, choices: list[tuple[str, Callable]] = (), stay: bool = False) -> None:
+    def face_answer(self, message: str, choices: list[tuple[str, Callable]] = (), stay: bool = False, heard: str = "") -> None:
         self.line.setText(message)
-        self._set(look.LEAF, self.line)
+        self.why.setText(f"“{heard}”")
+        self._set(look.LEAF, self.line, *((self.why,) if heard else ()))
         self._add_buttons(*[(name, "", lambda do=do: (do(), self.hide())) for name, do in choices],
                           *([("Close", "quiet", self.hide)] if stay or choices else []))
         self._place(low=False)
@@ -174,15 +192,6 @@ class Bar(QWidget):
         self.cloud.setVisible(bool(words))
         self._place(low=self.halt.isVisible() or self.step.isVisible())
 
-    def set_voice(self, on: bool, language: str) -> None:
-        self._voice = on
-        self.lang.setText("ML" if language == "ml" else "EN")
-
-    def _switch_language(self) -> None:
-        new = "en" if self.lang.text() == "ML" else "ml"
-        self.lang.setText(new.upper())
-        self.language.emit(new)
-
     def _leave(self, shown: str) -> None:
         if self.line.isVisible() and self.line.text() == shown and not self.halt.isVisible():
             self.hide()
@@ -190,14 +199,14 @@ class Bar(QWidget):
     def _set(self, colour: str, *shown: QWidget) -> None:
         self.badge.setPixmap(look.mark(26 * 2, colour).scaled(26, 26, Qt.AspectRatioMode.KeepAspectRatio,
                                                               Qt.TransformationMode.SmoothTransformation))
-        row = self.buttons.layout()
-        while row.count():
-            if gone := row.takeAt(0).widget():
-                gone.hide()
-                gone.setParent(None)
-                gone.deleteLater()
-        self.buttons.hide()
-        for part in (self.input, self.line, self.meter, self.lang, self.mic, self.gear, self.resume, self.halt, self.step,
+        for box in (self.buttons, self.rows):
+            while box.layout().count():
+                if gone := box.layout().takeAt(0).widget():
+                    gone.hide()
+                    gone.setParent(None)
+                    gone.deleteLater()
+            box.hide()
+        for part in (self.input, self.line, self.meter, self.mic, self.pen, self.gear, self.resume, self.halt, self.step,
                      self.why, self.answer):
             part.setVisible(part in shown)
 
@@ -213,7 +222,7 @@ class Bar(QWidget):
         """In the upper third to ask, low and out of the way while working."""
         area = QGuiApplication.primaryScreen().availableGeometry()
         self.setFixedWidth(min(WIDTH, area.width() - 24))
-        for part in (self.card, self.buttons):
+        for part in (self.card, self.buttons, self.rows):
             part.ensurePolished()
             part.layout().invalidate()
         inside = self.card.layout()
