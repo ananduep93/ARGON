@@ -8,6 +8,13 @@ from pathlib import Path
 from . import APP_NAME
 
 
+class Shortcut:
+    """The keys that start the listening. Another app may own the first choice, as the Claude app does on some laptops."""
+
+    choices = (("Ctrl + Alt + Space", 0x20), ("Ctrl + Alt + A", 0x41), ("Ctrl + Alt + J", 0x4A))
+    name, code = choices[0]
+
+
 def folder() -> Path:
     base = os.environ.get("LOCALAPPDATA") or str(Path.home() / ".local" / "share")
     path = Path(base) / APP_NAME

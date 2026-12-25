@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QCheckBox, QFrame, QHBoxLayout, QProgressBar, QVBo
 
 from .. import APP_NAME
 from ..models import SPEECH, readable
+from ..settings import Shortcut
 from . import look
 from .bar import Meter, button, label
 from .settings_window import Job
@@ -83,7 +84,7 @@ class Welcome(QWidget):
         self.check = button("Check", "", check_microphone)
         self.mic.side.addWidget(self.check)
 
-        self.first = Step(3, "Say your first command", "Press Ctrl + Alt + Space anywhere in Windows, then say one of these. "
+        self.first = Step(3, "Say your first command", f"Press {Shortcut.name} anywhere in Windows, then say one of these. "
                                                        "Stop talking, and it starts.")
         for words in TRY:
             self.first.middle.addWidget(label(words))

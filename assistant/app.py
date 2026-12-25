@@ -23,7 +23,7 @@ from .brains.cloud import PROVIDERS, Careful, Gemini, Groq
 from .hearing import alike
 from .instant import Instant, Outcome
 from .router import Command, parse
-from .settings import Settings, api_key, folder, set_api_key
+from .settings import Settings, Shortcut, api_key, folder, set_api_key
 from .speech import RATE, Ending, Heard, Listener, Microphone, prepare
 from .stopper import Stopper
 from .talking import Turn
@@ -37,7 +37,7 @@ from .win import apps, keys
 from .win.laptop import WindowsHands, WindowsLaptop
 
 log = logging.getLogger(APP_NAME)
-WM_HOTKEY, SPACE = 0x0312, 0x20
+WM_HOTKEY = 0x0312
 CTRL_ALT_ONCE = 0x0002 | 0x0001 | 0x4000
 UNKNOWN = "I don't know that one yet. Try “open Chrome”, “volume 40”, “minimise”, “search cricket score” or “type hello”."
 
@@ -60,13 +60,17 @@ class News(QObject):
     update_progress = Signal(int)
 
 
-class Shortcut(QAbstractNativeEventFilter):
-    """Ctrl + Alt + Space, from anywhere in Windows."""
+class ShortcutFilter(QAbstractNativeEventFilter):
+    """Hears the shortcut from anywhere in Windows."""
 
     def __init__(self, pressed):
         super().__init__()
         self._pressed = pressed
-        self.works = bool(ctypes.windll.user32.RegisterHotKey(None, 1, CTRL_ALT_ONCE, SPACE))
+        self.works = False
+        for name, code in Shortcut.choices:
+            if ctypes.windll.user32.RegisterHotKey(None, 1, CTRL_ALT_ONCE, code):
+                Shortcut.name, Shortcut.code, self.works = name, code, True
+                break
 
     def nativeEventFilter(self, kind, message):
         if kind == b"windows_generic_MSG":
@@ -86,7 +90,7 @@ class Assistant(QObject):
         self.stopper = Stopper(lambda: keys.is_down("escape"), keys.mouse_at, lambda: keys.last_own_move, self.news.paused.emit)
         self.listener = Listener()
         self.turn = Turn(Microphone(), self.listener, self._understand, self._second_look,
-                         lambda: bool(ctypes.windll.user32.GetAsyncKeyState(SPACE) & 0x8000), lambda: keys.is_down("escape"))
+                         lambda: bool(ctypes.windll.user32.GetAsyncKeyState(Shortcut.code) & 0x8000), lambda: keys.is_down("escape"))
         self.jobs: queue.Queue = queue.Queue()
         self.replies: queue.Queue = queue.Queue()
         self.busy, self.spoken, self.said = False, "", ""  # said: what was heard for the command that runs now
@@ -125,7 +129,6 @@ class Assistant(QObject):
         self._clouds, self.times = {}, Times()
 
         self.tray = QSystemTrayIcon(icon(), self)
-        self.tray.setToolTip(f"{APP_NAME}: Ctrl + Alt + Space")
         menu = QMenu()
         for text, do in (("Speak", self.listen), ("Type", self._type_instead), ("Settings", self.open_settings),
                          ("Check for updates", lambda: self.check_updates(asked=True)), ("Quit", self.quit)):
@@ -138,10 +141,11 @@ class Assistant(QObject):
         self.tray.messageClicked.connect(self._show_offer)
         self.tray.show()
 
-        self.shortcut = Shortcut(self._shortcut_pressed)
+        self.shortcut = ShortcutFilter(self._shortcut_pressed)
         qt.installNativeEventFilter(self.shortcut)
         if not self.shortcut.works:
-            self.tray.showMessage(APP_NAME, "Another app already uses Ctrl + Alt + Space. Click this icon instead.")
+            self.tray.showMessage(APP_NAME, "Other apps already use my shortcuts. Click this icon instead, and speak.")
+        self.tray.setToolTip(f"{APP_NAME}: {Shortcut.name}")
         self._meter = QTimer(self, interval=40)
         self._meter.timeout.connect(self._move_meter)
 
@@ -156,7 +160,7 @@ class Assistant(QObject):
         if not self.settings.welcomed:
             self.open_welcome()
         elif not quiet_start:
-            self.bar.face_answer("Ready. Press Ctrl + Alt + Space and say what to do.")
+            self.bar.face_answer(f"Ready. Press {Shortcut.name} and say what to do.")
             self._show_bar()
 
     def _get_ready(self) -> None:
@@ -339,7 +343,7 @@ class Assistant(QObject):
         self.spoken = heard.text
         commands = heard.commands or parse(heard.text)
         if not raw:
-            self._finished("I didn't catch that. Press Ctrl + Alt + Space and say it again.", [], False)
+            self._finished(f"I didn't catch that. Press {Shortcut.name} and say it again.", [], False)
         elif heard.sure and self.instant.can_do(commands):
             self.ask(heard.text, commands, raw)
         elif heard.choices:
@@ -497,6 +501,7 @@ class Assistant(QObject):
             def fetch(progress, cancelled):
                 models.download_ears(progress, cancelled, lambda words: self.news.waiting.emit(words))
             self.welcome = Welcome(self._job(lambda: all(m.ready for m in models.SPEECH.values()), fetch), self._check_microphone)
+            self.welcome.start.setChecked(self.settings.start_with_windows)
             self.news.waiting.connect(self.welcome.say)
             self.welcome.ready.connect(lambda: threading.Thread(target=self._get_ready, daemon=True).start())
             self.welcome.done.connect(self._welcomed)
@@ -534,7 +539,7 @@ class Assistant(QObject):
         if getattr(sys, "frozen", False):
             apps.set_start_with_windows(start_with_windows, APP_NAME, f'"{sys.executable}" --tray')
         self.welcome.hide()
-        self.bar.face_answer("Ready. Press Ctrl + Alt + Space and say what to do.")
+        self.bar.face_answer(f"Ready. Press {Shortcut.name} and say what to do.")
         self._show_bar()
 
     # --- settings ---
@@ -597,7 +602,7 @@ class Assistant(QObject):
     def _settings_saved(self) -> None:
         if getattr(sys, "frozen", False):
             apps.set_start_with_windows(self.settings.start_with_windows, APP_NAME, f'"{sys.executable}" --tray')
-        self.bar.face_answer("Saved. Press Ctrl + Alt + Space and say what to do.")
+        self.bar.face_answer(f"Saved. Press {Shortcut.name} and say what to do.")
         self._show_bar()
 
     # --- updates ---
@@ -701,7 +706,7 @@ def main() -> int:
     qt.setQuitOnLastWindowClosed(False)
     if not only_copy():
         if "--tray" not in sys.argv:
-            QMessageBox.information(None, APP_NAME, f"{APP_NAME} is already running. Press Ctrl + Alt + Space.")
+            QMessageBox.information(None, APP_NAME, f"{APP_NAME} is already running. Look for its icon near the clock.")
         return 0
     qt.assistant = Assistant(qt, quiet_start="--tray" in sys.argv)
     return qt.exec()

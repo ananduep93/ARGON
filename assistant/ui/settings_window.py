@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from .. import APP_NAME, VERSION, times
 from ..brains.cloud import PROVIDERS
 from ..models import BRAINS, SPEECH, readable
+from ..settings import Shortcut
 from . import look
 from .bar import button, label
 
@@ -172,12 +173,12 @@ class SettingsWindow(QWidget):
 
         self.body.addWidget(label(f"Set up {APP_NAME}" if not settings.set_up else f"{APP_NAME} settings", "title"))
         self.body.addWidget(label(
-            "Press Ctrl + Alt + Space anywhere and say what to do. Opening apps, searching, typing, windows, copy and paste, "
+            f"Press {Shortcut.name} anywhere and say what to do. Opening apps, searching, typing, windows, copy and paste, "
             "pictures and volume need no AI.", "soft"))
 
         self._section("Voice", "These two models turn your voice into words on this laptop. With both, you can mix Malayalam and "
                                "English in one sentence. The microphone is open for one sentence at a time, only after the shortcut.")
-        self.voice = QCheckBox("Listen when I press Ctrl + Alt + Space")
+        self.voice = QCheckBox(f"Listen when I press {Shortcut.name}")
         self.voice.setChecked(settings.voice)
         self.body.addWidget(self.voice)
         self.ears: dict[str, Row] = {}
