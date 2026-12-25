@@ -121,7 +121,8 @@ def test_enter_on_a_page_is_not_a_message():
     page = Screen("Notes", "notepad.exe", [Element(1, "document", "Text editor", "milk", can_type=True, has_focus=True)])
     laptop, asked = PretendLaptop(), []
     laptop.screen = lambda: page
-    run(Planner(plan(("press", 0, "enter")), plan(("give_up", 0, "no"))), laptop, "write a list", confirm=lambda *a: asked.append(a) or True)
+    brain = Planner(plan(("press", 0, "enter")), plan(("give_up", 0, "no")))
+    run(brain, laptop, "write a list", confirm=lambda *a: asked.append(a) or True)
     assert "enter" in laptop.did and "whose chat" not in asked[0][1]
 
 
