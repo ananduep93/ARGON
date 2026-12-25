@@ -134,6 +134,12 @@ def test_an_app_name_that_was_not_understood_is_never_typed():
     assert not heard.sure
 
 
+def test_music_in_the_background_does_not_keep_it_open():
+    music = np.sin(np.arange(RATE * 8) * 0.2).astype(np.float32) * 0.006  # begins with the recording, about 18 dB under the voice
+    state, when = heard_until(Ending(), talking((0, 0.3), (1, 1.5), (0, 6.2)) * 1.5 + music)
+    assert state == "done" and when < 3
+
+
 def test_a_clear_malayalam_sentence_beats_what_english_made_of_it():
     gap = Gap("image", ("place", "google"), "paste", 0, 20, 0.15, 30, True)
     heard = decided("ഗൂഗിളിൽ പോയിട്ട് പൂച്ചയുടെ ഇമേജ്", "Google Poet image search,", [], [gap], [("പൂച്ചയുടെ", "Fuji day.", -0.6)])

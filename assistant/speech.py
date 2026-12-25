@@ -65,6 +65,7 @@ class Ending:
         self.seen = 0  # how many samples were looked at
         self.spoke = self.silent = 0.0  # seconds of speech so far, and of quiet since the last of it
         self._floor: list[float] = []
+        self._loudest = 0.0
 
     def add(self, sound: np.ndarray) -> str:
         """Give it the whole recording so far. Answers "waiting", "speaking", "done" or "nothing"."""
@@ -75,7 +76,9 @@ class Ending:
             level = float(np.sqrt(np.mean((piece - piece.mean()) ** 2)))
             self._floor = sorted([*self._floor, level])[:25] if len(self._floor) < 200 else self._floor
             room = self._floor[len(self._floor) // 2]  # the quietest moments tell how loud the room is
-            if level > max(0.0025, min(room * 3.5, 0.02)):
+            self._loudest = max(level, self._loudest * 0.999)
+            # Music in the background is quieter than somebody talking to the laptop, so it doesn't keep this open.
+            if level > max(0.0025, min(room * 3.5, 0.02), self._loudest * 0.12):
                 self.spoke, self.silent = self.spoke + 0.02, 0.0
             else:
                 self.silent += 0.02
