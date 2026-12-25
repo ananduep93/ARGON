@@ -250,11 +250,11 @@ def _picture(text: str) -> list[Command] | None:
              if m not in skip and not _filler(w) and _place(w) != "google"]
     if not thing:
         return None
-    thing[-1] = _of(thing[-1])
+    thing[-1] = of_what(thing[-1])
     return [Command("image", " ".join(thing), "paste" if "paste" in meanings else "copy" if "copy" in meanings else "show")]
 
 
-def _of(word: str) -> str:
+def of_what(word: str) -> str:
     """'poochayude' and 'പൂച്ചയുടെ' mean 'of a cat'. The search wants the cat."""
     return re.sub(rf"(?i)(?<={_W}{_W})(?:yude|yute|inte|nte|ude|യുടെ|ിന്റെ|ുടെ|ന്റെ)$", "", word)
 
@@ -285,7 +285,7 @@ def _is_manglish(text: str) -> bool:
 
 
 def _one(text: str) -> Command | None:
-    if not _is_manglish(text):
+    if not _is_manglish(text) or re.match(r"(?i)search (?:for |\w+ for )", text):
         for pattern, make in _ENGLISH:
             if (m := pattern.fullmatch(text)) and (found := make(m)):
                 return found

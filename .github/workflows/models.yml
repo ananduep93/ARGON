@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: One of steps, speech, cloud, tasks, times, download. Empty for all
+        description: One of steps, speech, voice, cloud, tasks, times, download. Empty for all
         default: ""
 
 permissions:
@@ -46,6 +46,20 @@ jobs:
         run: pip install transformers scipy torch --extra-index-url https://download.pytorch.org/whl/cpu
       - run: python tools/make_clips.py clips
       - run: python tools/try_speech.py clips
+
+  voice:
+    if: contains(fromJSON('["", "voice"]'), inputs.only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+      - name: Libraries only the test clips need
+        run: pip install piper-tts scipy
+      - run: python tools/try_voice.py clips --make
 
   cloud:
     if: contains(fromJSON('["", "cloud"]'), inputs.only)

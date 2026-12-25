@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Protocol
 from urllib.parse import quote_plus
 
+from .hearing import Known
 from .hearing import english as spoken_english
 from .hearing import sentences as spoken
 from .router import KEYS, Command
@@ -96,7 +97,7 @@ class Target:
 class Instant:
     def __init__(self, hands: Hands, my_sites: dict[str, str], tell: Callable[[str], None] = lambda words: None):
         self.hands, self.my_sites, self.tell = hands, my_sites, tell
-        self._sentences: tuple = ((), {})
+        self._known: tuple = ((), None)
         self._patience = 0.5
 
     def run(self, commands: list[Command]) -> Outcome | None:
@@ -141,15 +142,18 @@ class Instant:
             return Target(site, address=SITES[site])
         return None
 
-    def sentences(self, language: str) -> dict[str, str]:
+    def can_do(self, commands: list[Command] | None) -> bool:
+        return bool(commands) and all(self._plan(c) is not None for c in commands)
+
+    def known(self) -> Known:
         """Every spoken command that would work on this laptop. The same object comes back until the apps change."""
         apps = sorted(a for a in self.hands.apps if not OFF_LIMITS_NAMES.search(a) and len(a) < 40)
-        now = (language, tuple(apps), tuple(self.my_sites))
-        if now != self._sentences[0]:
+        now = (tuple(apps), tuple(self.my_sites))
+        if self._known[1] is None or now != self._known[0]:
             browsers = [b for b in BROWSERS if b in self.hands.apps]
-            make = spoken if language == "ml" else spoken_english
-            self._sentences = (now, make(apps, [*self.my_sites, *SITES], browsers))
-        return self._sentences[1]
+            things = apps, [*self.my_sites, *SITES], browsers
+            self._known = (now, Known(spoken(*things), spoken_english(*things), tuple(apps), tuple(browsers)))
+        return self._known[1]
 
     def _plan(self, c: Command) -> Callable[[str], Outcome] | None:
         h = self.hands

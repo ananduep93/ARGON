@@ -1,13 +1,21 @@
-"""Push to talk. The microphone is open only while the user holds the key or button."""
+"""From the microphone to a command.
 
+Two small models listen to every recording: one for Malayalam and one for English. People mix the two in one
+sentence, and nobody should have to choose a language first. decide() puts what both heard together.
+"""
+
+import re
 import threading
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 import numpy as np
 
-from .hearing import Book, Guess, alike, tidy
+from .hearing import Book, Gap, Gaps, Guess, Known, alike, beginnings, endings, replies, tidy, written
 from .models import SPEECH
-from .words import key
+from .router import Command, of_what, parse
+from .words import closeness, key
 
 RATE = 16_000
 LONGEST = 30  # seconds
@@ -37,13 +45,44 @@ class Microphone:
             last = self._parts[-1] if self._parts else np.zeros(1)
         return min(1.0, float(np.sqrt(np.mean(last**2))) * 12)
 
+    def so_far(self) -> np.ndarray:
+        with self._lock:
+            return np.concatenate(self._parts) if self._parts else np.zeros(0, dtype=np.float32)
+
     def stop(self) -> np.ndarray:
         stream, self._stream = self._stream, None
         if stream is not None:
             stream.stop()
             stream.close()
-        with self._lock:
-            return np.concatenate(self._parts) if self._parts else np.zeros(0, dtype=np.float32)
+        return self.so_far()
+
+
+class Ending:
+    """Hears when the user has finished, so they don't have to press anything."""
+
+    def __init__(self, quiet: float = 0.8, wait: float = 6.0, longest: float = 20.0):
+        self.quiet, self.wait, self.longest = quiet, wait, longest
+        self.seen = 0  # how many samples were looked at
+        self.spoke = self.silent = 0.0  # seconds of speech so far, and of quiet since the last of it
+        self._floor: list[float] = []
+
+    def add(self, sound: np.ndarray) -> str:
+        """Give it the whole recording so far. Answers "waiting", "speaking", "done" or "nothing"."""
+        step = RATE // 50
+        while len(sound) - self.seen >= step:
+            piece = sound[self.seen:self.seen + step]
+            self.seen += step
+            level = float(np.sqrt(np.mean((piece - piece.mean()) ** 2)))
+            self._floor = sorted([*self._floor, level])[:25] if len(self._floor) < 200 else self._floor
+            room = self._floor[len(self._floor) // 2]  # the quietest moments tell how loud the room is
+            if level > max(0.0025, min(room * 3.5, 0.02)):
+                self.spoke, self.silent = self.spoke + 0.02, 0.0
+            else:
+                self.silent += 0.02
+        seconds = len(sound) / RATE
+        if self.spoke < 0.12:
+            return "nothing" if seconds > self.wait else "waiting"
+        return "done" if self.silent >= self.quiet or seconds > self.longest else "speaking"
 
 
 def prepare(sound: np.ndarray) -> np.ndarray | None:
@@ -64,6 +103,8 @@ def prepare(sound: np.ndarray) -> np.ndarray | None:
 
 # How well a sentence we know must fit the sound, per letter (see hearing.py), to be believed or to be offered.
 SURE, MAYBE, APART = 0.6, 1.0, 0.4  # set on 121 clips, where nothing wrong was believed below 0.67
+CLOSE = 0.3  # so good a fit that the other model may say something else
+SAME = 0.6  # how alike both models' words must sound to be the same English words
 
 
 @dataclass
@@ -76,37 +117,93 @@ class Heard:
     choices: list[str] = field(default_factory=list)  # commands they may have meant, best first
     note: str = ""
     ask: bool = False  # show the words first, even when they are a command
+    commands: list[Command] | None = None  # when they are known already, with the user's own words kept as they were said
+
+
+@dataclass
+class Notes:
+    """What both models heard, before anything is decided."""
+
+    malayalam: str = ""
+    english: str = ""
+    guesses: list[Guess] = field(default_factory=list)
+    gaps: list[Gap] = field(default_factory=list)
+    words: list[tuple[str, str, float]] = field(default_factory=list)  # a gap's free words from each model, and how sure of English
 
 
 class Listener:
-    """Turns a recording into words, on this laptop's processor."""
+    """Turns a recording into a command, on this laptop's processor."""
 
     def __init__(self):
         self._loaded: dict[str, object] = {}
-        self._lock = threading.Lock()
-        self._book: Book | None = None
+        self._lock = threading.Lock()  # one recording at a time
+        self._known: Known | None = None
         self._logprobs = None
+        self._both = ThreadPoolExecutor(2)
 
-    def words(self, sound: np.ndarray, language: str) -> str:
+    def warm_up(self, known: Known) -> None:
+        """Load everything before the first command, which would otherwise wait some seconds for it."""
+        with self._lock:
+            self._study(known)
+            quiet = np.zeros(RATE, dtype=np.float32)
+            for language in SPEECH:
+                if SPEECH[language].ready:
+                    self._model(language).recognize(quiet, sample_rate=RATE)
+
+    def hear(self, sound: np.ndarray, known: Known, can_do: Callable[[list[Command]], bool]) -> Heard:
+        ready = prepare(sound)
+        if ready is None:
+            return Heard("")
+        with self._lock:
+            return decide(self.notes(ready, known), known, can_do)
+
+    def notes(self, ready: np.ndarray, known: Known) -> Notes:
+        self._study(known)
+        english = self._both.submit(self._write, "en", ready)
+        malayalam = self._both.submit(self._write, "ml", ready)
+        notes = Notes(malayalam.result(), english.result())
+        if SPEECH["ml"].ready:
+            logprobs = self._logprobs
+            asr = self._model("ml").asr
+            notes.guesses = self._book.listen(logprobs)
+            notes.gaps = [gap for gap in self._gaps.listen(logprobs) if gap.distance <= MAYBE]
+            each = len(ready) / len(logprobs)  # samples in one of the model's moments
+            for gap in notes.gaps[:1]:
+                piece = ready[max(0, int((gap.start - 2) * each)):int((gap.end + 1) * each)]
+                notes.words.append((written(logprobs[gap.start:gap.end], asr._vocab, asr._blank_idx),
+                                    *self._write_surely(np.pad(piece, int(RATE * 0.4)))))
+        return notes
+
+    def answer(self, sound: np.ndarray) -> str:
+        """A short answer to our own question: "yes", "no", "1", "2", "3" or nothing we know."""
         ready = prepare(sound)
         if ready is None:
             return ""
         with self._lock:
-            return str(self._model(language).recognize(ready, sample_rate=RATE)).strip()
+            said = short_answer(self._write("en", ready))
+            if not said and SPEECH["ml"].ready:
+                self._write("ml", ready)
+                asr = self._model("ml").asr
+                guesses = Book(replies(), asr._vocab, asr._blank_idx).listen(self._logprobs)
+                said = guesses[0].command if guesses and guesses[0].distance <= SURE else ""
+        return said
 
-    def hear(self, sound: np.ndarray, language: str, book: dict[str, str]) -> Heard:
-        """The words, held against every command that is possible on this laptop."""
-        text = self.words(sound, language)
-        if not text:
-            return Heard("")
-        if language != "ml":  # this model gives only words, so compare how they sound
-            exact = next((command for said, command in book.items() if key(said) == key(text)), "")
-            return Heard(exact, text, sure=True) if exact else Heard(text, text, choices=alike(text, book))
-        with self._lock:
-            asr = self._model(language).asr
-            if self._book is None or self._book.book is not book:
-                self._book = Book(book, asr._vocab, asr._blank_idx)
-            return weigh(text, self._book.listen(self._logprobs))
+    def _write(self, language: str, sound: np.ndarray) -> str:
+        return str(self._model(language).recognize(sound, sample_rate=RATE)).strip() if SPEECH[language].ready else ""
+
+    def _write_surely(self, sound: np.ndarray) -> tuple[str, float]:
+        """English words, and how sure the model is: 0 is certain, and below -0.3 it is mostly guessing."""
+        if not SPEECH["en"].ready:
+            return "", -9.0
+        result = self._model("en").with_timestamps().recognize(sound, sample_rate=RATE)
+        return result.text.strip(), float(np.mean(result.logprobs)) if result.logprobs else -9.0
+
+    def _study(self, known: Known) -> None:
+        if self._known is not known and SPEECH["ml"].ready:
+            asr = self._model("ml").asr
+            self._book = Book(known.malayalam, asr._vocab, asr._blank_idx)
+            self._gaps = Gaps(beginnings(list(known.names), list(known.browsers)), endings(), asr._vocab, asr._blank_idx)
+            self._known = known
 
     def _model(self, language: str):
         if language not in self._loaded:
@@ -121,8 +218,76 @@ class Listener:
                     self._logprobs = logprobs[0][:int(lengths[0])]
                     return logprobs, lengths
                 model.asr._encode = keep
-            self._loaded = {language: model}  # one at a time, to save memory
+            self._loaded[language] = model
         return self._loaded[language]
+
+
+YES = {"yes", "yeah", "yep", "ya", "ok", "okay", "sure", "do it", "yes do it", "correct", "right", "athe", "aa", "sheri"}
+NO = {"no", "nope", "cancel", "stop", "no stop", "don't", "dont", "venda", "alla", "illa"}
+PICK = {"one": "1", "first": "1", "the first one": "1", "first one": "1", "1": "1", "two": "2", "second": "2", "the second one": "2",
+        "second one": "2", "to": "2", "2": "2", "three": "3", "third": "3", "the third one": "3", "third one": "3", "3": "3"}
+
+
+def short_answer(text: str) -> str:
+    said = " ".join(re.findall(r"[\w']+", text.lower()))
+    return "yes" if said in YES else "no" if said in NO else PICK.get(said, "")
+
+
+def decide(notes: Notes, known: Known, can_do: Callable[[list[Command]], bool]) -> Heard:
+    """Do it, ask, or say it wasn't clear."""
+    here = weigh(notes.malayalam, notes.guesses)
+    english = notes.english.strip()
+    exact = known.sounds.get(key(english), "") if english else ""
+    wanted = parse(exact or english) if english else None
+    in_english = Heard(exact or english, english, sure=True, commands=wanted) if wanted and can_do(wanted) else None
+    if here.sure:
+        # Both can be right about a short English command. When they disagree, the closer fit has to be a very good one.
+        if in_english is None or parse(here.text) == wanted or notes.guesses[0].distance <= CLOSE:
+            return here
+        return Heard(here.text, notes.malayalam, choices=[here.text, in_english.text], ask=True)
+    if in_english:
+        return in_english
+    if notes.gaps and notes.words and (said := fill(notes.gaps[0], notes.words[0])) and can_do(said):
+        return Heard(tell(said), notes.malayalam, sure=notes.gaps[0].distance <= SURE, commands=said)
+    as_written = parse(notes.malayalam) if notes.malayalam and not here.choices else None  # chains the book doesn't have
+    if as_written and can_do(as_written):
+        return Heard(notes.malayalam, notes.malayalam, sure=True, commands=as_written)
+    choices = list(dict.fromkeys([*here.choices, *(alike(english, known.english) if english else [])]))[:3]
+    text = notes.malayalam if here.choices or not looks_english(notes) else english
+    return Heard(text, notes.malayalam, choices=choices)
+
+
+def looks_english(notes: Notes) -> bool:
+    """The English model writes something for any sound. When it heard real English, both models heard the same sounds."""
+    return bool(notes.english) and (not notes.malayalam or closeness(notes.malayalam, notes.english) >= SAME)
+
+
+def is_english(malayalam: str, english: str, sureness: float) -> bool:
+    """Were these free words English? Then the English model's spelling is the right one."""
+    return bool(english) and (closeness(malayalam, english) >= 0.75 or (sureness > -0.1 and closeness(malayalam, english) >= 0.4))
+
+
+def fill(gap: Gap, words: tuple[str, str, float]) -> list[Command] | None:
+    """The commands of a sentence with free words in it."""
+    said = re.sub(r"[.?!,]+$", "", words[1]).strip() if is_english(*words) else words[0]
+    if not said:
+        return None
+    kind, name = gap.before or ("", "")
+    app, place = name.split("|") if kind == "browser place" else ("", name) if kind == "place" else (name, "google")
+    before = [Command("open", app)] if app else []
+    if gap.kind == "type":
+        return [*before, Command("type", said), *([Command("key", "enter")] if gap.more == "enter" else [])]
+    if gap.kind == "search":
+        return [*before, Command("search", said, place)]
+    return [*before, Command("image", " ".join([*said.split()[:-1], of_what(said.split()[-1])]), gap.more)]
+
+
+def tell(commands: list[Command]) -> str:
+    """Commands as an English sentence that parse() understands."""
+    ways = {"open": "open {0}", "type": "type {0}", "search": "search {1} for {0}", "key": "press {0}"}
+    after = {"show": "", "copy": " and copy it", "paste": ", copy it and paste it here"}
+    return " and ".join(f"find an image of {c.value}{after[c.place]}" if c.kind == "image" else ways[c.kind].format(c.value, c.place)
+                        for c in commands)
 
 
 def weigh(text: str, guesses: list[Guess]) -> Heard:

@@ -20,6 +20,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from functools import cached_property
 
 import numpy as np
 
@@ -99,11 +100,12 @@ _FIXED = {
 _TENS = {0: "സീറോ|പൂജ്യം", 10: "ടെൻ|പത്ത്", 20: "ട്വന്റി|ഇരുപത്", 30: "തേർട്ടി|മുപ്പത്", 40: "ഫോർട്ടി|നാല്പത്|നാൽപ്പത്", 50: "ഫിഫ്റ്റി|അമ്പത്",
          60: "സിക്സ്റ്റി|അറുപത്", 70: "സെവന്റി|എഴുപത്", 80: "എയ്റ്റി|എൺപത്", 90: "നയന്റി|തൊണ്ണൂറ്", 100: "ഹൺഡ്രഡ്|നൂറ്"}
 _FIXED |= {f"volume {n}": [f"{s} {way}{verb}" for s in _SOUND for way in ways.split("|") for verb in ("", " ആക്ക്", " ആക്കൂ")]
-           for n, ways in _TENS.items()}
+           for n, ways in (_TENS | {n + 5: "|".join(f"{way} ഫൈവ്" for way in ways.split("|")[:1]) for n, ways in _TENS.items()
+                            if 10 < n < 100}).items()}
 # What can be done to the window of an app that was named.
 _WINDOWS = {"minimize": ("മിനിമൈസ് ചെയ്യ്|മിനിമൈസ് ചെയ്യൂ|മിനിമൈസ് ആക്ക്", "മിനിമൈസ്"), "maximize": ("മാക്സിമൈസ് ചെയ്യ്|മാക്സിമൈസ് ചെയ്യൂ", "മാക്സിമൈസ്"),
             "close": ("ക്ലോസ് ചെയ്യ്|ക്ലോസ് ചെയ്യൂ|ക്ലോസ് ആക്ക്|അടയ്ക്ക്|അടയ്ക്കൂ", "ക്ലോസ്"),
-            "switch to": ("സ്വിച്ച് ചെയ്യ്|ലേക്ക് പോ|ലേക്ക് മാറ്|ലേക്ക് സ്വിച്ച് ചെയ്യ്", "സ്വിച്ച് ടു")}
+            "switch to": ("സ്വിച്ച് ചെയ്യ്|സ്വിച്ച് ആക്ക്", "സ്വിച്ച് ടു")}
 YES = "അതെ|ആ|ആം|ഉം|ഓക്കെ|യെസ്|ശരി|ചെയ്യ്|ചെയ്തോ|അതേ".split("|")
 NO = "അല്ല|ഇല്ല|വേണ്ട|നോ|ക്യാൻസൽ|നിർത്ത്".split("|")
 PICKS = {"1": "ഒന്ന്|ഒന്നാമത്തെ|ഫസ്റ്റ്|വൺ", "2": "രണ്ട്|രണ്ടാമത്തെ|സെക്കൻഡ്|ടു", "3": "മൂന്ന്|മൂന്നാമത്തെ|തേർഡ്|ത്രീ"}
@@ -159,6 +161,16 @@ def _spell_word(word: str) -> str:
     return out
 
 
+def _inside(name: str) -> str:
+    """"ഗൂഗിൾ" as it stands before "ൽ" (in) and "ലേക്ക്" (to): "ഗൂഗിളി"."""
+    if name[-1] in "്ാിീുൂെേോൗ":
+        return name[:-1] + "ി" if name[-1] in "്ു" else name + "യി"
+    return name[:-1] + _FULL[name[-1]] + "ി" if name[-1] in _FULL else name + "യി"
+
+
+_FULL = {"ൾ": "ള", "ൽ": "ല", "ൻ": "ന", "ർ": "റ", "ൺ": "ണ", "ം": "മ"}
+
+
 def sentences(names: list[str], sites: list[str], browsers: list[str]) -> dict[str, str]:
     """Every sentence that can be recognised, and the command it means."""
     book: dict[str, str] = {}
@@ -182,6 +194,10 @@ def sentences(names: list[str], sites: list[str], browsers: list[str]) -> dict[s
             for verb in _OPEN:
                 add(f"{way} {verb}", f"open {name}")
             add(f"ഓപ്പൺ {way}", f"open {name}")
+            for verb in ("പോ", "പോകൂ", "പോവൂ", "മാറ്", "സ്വിച്ച് ചെയ്യ്", "സ്വിച്ച് ചെയ്യൂ"):
+                add(f"{_inside(way)}ലേക്ക് {verb}", f"switch to {name}")
+                if verb.startswith("പോ"):
+                    add(f"{_inside(way)}ൽ {verb}", f"open {name}")
             for act, (malayalam, english_way) in _WINDOWS.items():
                 for verb in malayalam.split("|"):
                     add(f"{way} {verb}", f"{act} {name}")
@@ -194,6 +210,21 @@ def sentences(names: list[str], sites: list[str], browsers: list[str]) -> dict[s
                         for verb in ("എടുക്കൂ", "എടുക്ക്", "തുറക്കൂ", "തുറക്ക്", "ഓപ്പൺ ചെയ്യ്", "ഓപ്പൺ ചെയ്യൂ"):
                             add(f"{first} {having} {way} {verb}", f"open {browser} and open {site}")
     return book
+
+
+@dataclass(frozen=True)
+class Known:
+    """Everything that can be said on this laptop. Compared by identity, because making it takes a moment."""
+
+    malayalam: dict[str, str]
+    english: dict[str, str]
+    names: tuple[str, ...]  # the apps that can be opened before typing
+    browsers: tuple[str, ...]
+
+    @cached_property
+    def sounds(self) -> dict[str, str]:
+        """The English sentences by how they sound."""
+        return {key(said): command for said, command in reversed(self.english.items())}
 
 
 def replies() -> dict[str, str]:
@@ -218,6 +249,10 @@ def beginnings(names: list[str], browsers: list[str]) -> dict[str, tuple[str, st
             if len(tidy(way)) > 1:
                 for having in _HAVING:
                     book.setdefault(tidy(f"{way} {having}"), ("browser" if name in browsers else "app", name))
+                    if name in browsers:  # "ക്രോം തുറന്ന് യൂട്യൂബിൽ ..."
+                        for place, places in _PLACES.items():
+                            for there in places.split("|"):
+                                book.setdefault(tidy(f"{way} {having} {there}"), ("browser place", f"{name}|{place}"))
     return book | {tidy("ടൈപ്പ്"): ("type", ""), tidy("സെർച്ച്"): ("search", ""), tidy("സെർച്ച് ഫോർ"): ("search", "")}
 
 
@@ -366,7 +401,8 @@ class Gaps:
         self.first, self.last = Book(first, vocab, blank), Book(last, vocab, blank, backwards=True)
 
     # What may stand before each kind of ending, when anything does.
-    _FITS = {"type": ("app", "browser"), "search": ("place", "browser"), "image": ("place",)}
+    _FITS = {"type": ("app", "browser"), "search": ("place", "browser", "browser place"),
+             "image": ("place", "browser", "browser place")}
 
     def listen(self, logprobs: np.ndarray, most: int = 3) -> list[Gap]:
         moments = len(logprobs)
