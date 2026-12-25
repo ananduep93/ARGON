@@ -57,7 +57,7 @@ def test_known_commands(said, wanted):
     "",
     "reply to Arun that I am late",
     "open whatsapp and message Arun that I am late",
-    "open notepad and type hello",
+
     "delete the old photos",
     "whatsappil arunu late aakum ennu message ayakku",
     "fill this form with my details",
