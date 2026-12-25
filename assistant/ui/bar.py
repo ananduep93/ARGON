@@ -103,7 +103,10 @@ class Bar(QWidget):
         self.answer.returnPressed.connect(lambda: self._reply(self.answer.text().strip() or None))
         self.buttons = QWidget()
         QHBoxLayout(self.buttons).setContentsMargins(0, 4, 0, 0)
-        for part in (self.step, self.why, self.answer, self.buttons, self.cloud):
+        self.rows = QWidget()  # choices one under the other, because names of apps can be long
+        QVBoxLayout(self.rows).setContentsMargins(0, 4, 0, 0)
+        self.rows.layout().setSpacing(6)
+        for part in (self.step, self.why, self.answer, self.rows, self.buttons, self.cloud):
             body.addWidget(part)
         self.cloud.hide()
         self.face_listen()
@@ -122,9 +125,14 @@ class Bar(QWidget):
         how = ["Say yes or no.", "Say one, two or no.", "Say one, two, three or no."][len(choices) - 1]
         self.why.setText(" ".join(filter(None, (heard and f"I heard “{heard}”.", how if listening else ""))))
         self._set(look.LEAF, self.line, self.pen, *((self.meter,) if listening else ()), *((self.why,) if self.why.text() else ()))
-        self._add_buttons(("No", "quiet", lambda: self.replied.emit("no")),
-                          *((f"{n}  {_shown(name)}" if len(choices) > 1 else _shown(name), "main" if n == 1 else "", do)
-                            for n, (name, do) in enumerate(choices, 1)))
+        no = ("No", "quiet", lambda: self.replied.emit("no"))
+        if len(choices) == 1:
+            self._add_buttons(no, (_shown(choices[0][0]), "main", choices[0][1]))
+        else:
+            for n, (name, do) in enumerate(choices, 1):
+                self.rows.layout().addWidget(button(f"{n}   {_shown(name)}", "row", do))
+            self.rows.show()
+            self._add_buttons(no)
         self._place(low=False)
 
     def face_type(self, text: str = "") -> None:
@@ -191,13 +199,13 @@ class Bar(QWidget):
     def _set(self, colour: str, *shown: QWidget) -> None:
         self.badge.setPixmap(look.mark(26 * 2, colour).scaled(26, 26, Qt.AspectRatioMode.KeepAspectRatio,
                                                               Qt.TransformationMode.SmoothTransformation))
-        row = self.buttons.layout()
-        while row.count():
-            if gone := row.takeAt(0).widget():
-                gone.hide()
-                gone.setParent(None)
-                gone.deleteLater()
-        self.buttons.hide()
+        for box in (self.buttons, self.rows):
+            while box.layout().count():
+                if gone := box.layout().takeAt(0).widget():
+                    gone.hide()
+                    gone.setParent(None)
+                    gone.deleteLater()
+            box.hide()
         for part in (self.input, self.line, self.meter, self.mic, self.pen, self.gear, self.resume, self.halt, self.step,
                      self.why, self.answer):
             part.setVisible(part in shown)
@@ -214,7 +222,7 @@ class Bar(QWidget):
         """In the upper third to ask, low and out of the way while working."""
         area = QGuiApplication.primaryScreen().availableGeometry()
         self.setFixedWidth(min(WIDTH, area.width() - 24))
-        for part in (self.card, self.buttons):
+        for part in (self.card, self.buttons, self.rows):
             part.ensurePolished()
             part.layout().invalidate()
         inside = self.card.layout()

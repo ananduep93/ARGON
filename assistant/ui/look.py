@@ -30,6 +30,7 @@ QPushButton:disabled {{ color: #97a09c; border-color: {FAINT}; }}
 QPushButton[kind="main"] {{ background: {LEAF}; border: 1px solid {LEAF}; color: white; font-weight: 600; }}
 QPushButton[kind="main"]:hover {{ background: {LEAF_DARK}; }}
 QPushButton[kind="main"]:disabled {{ background: #a9bdb6; border-color: #a9bdb6; }}
+QPushButton[kind="row"] {{ text-align: left; padding: 9px 14px; font-size: 15px; }}
 QPushButton[kind="quiet"] {{ border: none; color: {SOFT}; padding: 5px 9px; }}
 QPushButton[kind="quiet"]:hover {{ color: {INK}; background: {WASH}; }}
 QCheckBox, QRadioButton {{ spacing: 9px; }}

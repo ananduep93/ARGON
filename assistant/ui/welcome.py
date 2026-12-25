@@ -36,6 +36,7 @@ class Step(QFrame):
         self.middle.addWidget(self.note)
         row.addLayout(self.middle, 1)
         self.side = QVBoxLayout()
+        self.side.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight)
         row.addLayout(self.side)
         self.done = False
 
@@ -102,6 +103,19 @@ class Welcome(QWidget):
         body.addLayout(end)
         self._busy = False
         self.refresh()
+        self._fit()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._fit()  # now with the real fonts
+
+    def _fit(self) -> None:
+        """As tall as the words need, which a window doesn't work out by itself when they wrap."""
+        for step in (self.ears, self.mic, self.first):
+            step.layout().invalidate()
+            step.setFixedHeight(step.layout().totalHeightForWidth(self.width() - 60))
+        self.layout().invalidate()
+        self.setFixedHeight(self.layout().totalHeightForWidth(self.width()))
 
     # The next three are what a Job calls, the same as a row in Settings.
 
@@ -122,12 +136,14 @@ class Welcome(QWidget):
         else:
             self.ears.note.setText(problem or "Stopped. What has come so far is kept.")
             self.get.setText("Go on")
+            self._fit()
 
     def refresh(self) -> None:
         if not self._busy and self.job.is_ready() and not self.ears.done:
             self.ears.finish("Here and ready.")
             self.get.hide()
         self.close_.setEnabled(self.ears.done)
+        self._fit()
 
     def microphone(self, state: str) -> None:
         """"open" while it listens, then "heard", "quiet" or "closed"."""
@@ -142,11 +158,13 @@ class Welcome(QWidget):
                 "quiet": "I didn't hear anything. Is the right microphone chosen in Windows Settings, System, Sound?",
                 "closed": "Windows didn't let me open it. In Windows Settings, open Privacy & security, Microphone, and switch on "
                           "“Let desktop apps access your microphone”."}[state])
+        self._fit()
 
     def did_it(self, what: str) -> None:
         """A first command worked."""
         if not self.first.done:
             self.first.finish(f"That worked: {what}")
+            self._fit()
 
     def _get(self) -> None:
         if self._busy:
@@ -156,4 +174,5 @@ class Welcome(QWidget):
         self.get.setText("Stop")
         self.bar.setRange(0, 0)
         self.bar.show()
+        self._fit()
         self.job.start(self)

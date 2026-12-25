@@ -147,7 +147,7 @@ def test_an_unsure_command_takes_a_spoken_answer(app):
     app._answered("no")
     assert not app.bar.isVisible() and not app.busy
     app._heard(unsure)
-    press(app, "1  Open Google Chrome")
+    press(app, "1   Open Google Chrome")
     assert until(lambda: app.hands_.did == ["c", "c"])
 
 
