@@ -15,6 +15,7 @@ from .actions import CHECK_SCHEMA, KEYS, KINDS, MOST_AT_ONCE, PLAN_SCHEMA, POINT
 from .hearing import hints
 from .safety import Rule, check, is_private, is_search_box
 from .screen import Element, Screen
+from .words import key
 
 MAX_STEPS = 20
 
@@ -142,13 +143,13 @@ class Agent:
     def __init__(self, brain: Brain, computer: Computer, talk: Talk, settle: float = 0.35,
                  clock: Callable[[str, float], None] = lambda what, seconds: None):
         self.brain, self.computer, self.talk, self.settle, self.clock = brain, computer, talk, settle, clock
-        self._note = ""
+        self._note, self._warned = "", False
         self._after: Screen | None = None  # the window after the last step, so it isn't read twice
 
     def run(self, request: str, note: str = "") -> Result:
         """note tells the model something about the request. It is not part of it, so it can't allow anything."""
         steps: list[str] = []
-        self._note = f"\n{note}" if note else ""
+        self._note, self._warned = f"\n{note}" if note else "", False
         try:
             return self._run(request, steps)
         except Stopped:
@@ -261,6 +262,11 @@ class Agent:
         verdict = check(action, screen, request)
         if verdict.rule is Rule.REFUSE:
             return Result(False, verdict.reason)
+        if verdict.rule is Rule.ASK and "send" in verdict.reason and not shows_who(request, screen):
+            if not self._warned:
+                self._warned = True
+                return f"{words}: not done, because this window doesn't show whose chat it is. Click the right person first", False
+            verdict = replace(verdict, reason=verdict.reason + " I can't see whose chat this is, so please look first.")
         if verdict.rule is Rule.ASK and not self.talk.confirm(words, verdict.reason + _written(action, screen)):
             return Result(False, f"Okay, I didn't do this: {words}")
         self.talk.checkpoint()
@@ -364,6 +370,30 @@ def follow_up(action: Action, previous: Action, seen: Screen, now: Screen) -> Ac
     if len(alike) != len(here):
         return None
     return replace(action, target=here[alike.index(planned)].number)
+
+
+_NO_NAMES = {key(w) for w in "message messages type write send chat chats open that this the and with whatsapp telegram text reply "
+             "tell ennu para parayu ayakku cheyyu thurannu".split()}
+_FOR_WHOM = re.compile(r"\bto\b|\bcc\b|recipient|search", re.IGNORECASE)
+
+
+def shows_who(request: str, screen: Screen) -> bool:
+    """Does the window name anyone from the task, outside its list of people and the message itself?"""
+    boxes = [e for e in screen.elements if e.can_type and not e.is_password]
+    skip = _NO_NAMES | set(_sounds(screen.process.rsplit(".", 1)[0]))
+    asked = {w for w in _sounds(request) if w not in skip}
+    message = {w for e in boxes if not _FOR_WHOM.search(e.name) for w in _sounds(e.value)}
+    asked = asked - message or asked
+    if not asked:
+        return True  # nothing to compare with
+    shown = [screen.title, *screen.texts, *(e.name for e in screen.elements if e.role not in ("list item", "row", "tree item")),
+             *(e.value for e in boxes if _FOR_WHOM.search(e.name))]
+    here = {w for w in _sounds(" ".join(shown)) if w not in skip}
+    return any(a.startswith(b) or b.startswith(a) for a in asked for b in here)
+
+
+def _sounds(text: str) -> list[str]:
+    return [k for w in re.split(r"[^\w\u0d00-\u0d7f]+", text) if len(k := key(w)) > 2]
 
 
 def _what_came(element: Element | None, before: Screen, after: Screen) -> str:

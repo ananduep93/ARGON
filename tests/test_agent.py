@@ -33,7 +33,7 @@ class PretendLaptop:
     """A chat app with a search box, a message box and a Send button."""
 
     def __init__(self):
-        self.sent, self.did, self.message, self.app = [], [], "", "desktop"
+        self.sent, self.did, self.message, self.app, self.who = [], [], "", "desktop", "Arun"
 
     def screen(self):
         if self.app == "desktop":
@@ -43,7 +43,7 @@ class PretendLaptop:
             Element(2, "edit", "Type a message", self.message, can_type=True, has_focus=bool(self.message)),
             Element(3, "button", "Send"),
             Element(4, "edit", "Password", can_type=True, is_password=True),
-        ], rect=(0, 0, 1000, 1000))
+        ], [self.who], rect=(0, 0, 1000, 1000))
 
     def open_app(self, name):
         self.did.append(f"open {name}")

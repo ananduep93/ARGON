@@ -6,7 +6,7 @@ import pytest
 from test_agent import PretendLaptop, Script, run, step
 
 from assistant.actions import CHECK_SCHEMA, PLAN_SCHEMA, Action, BadAnswer
-from assistant.agent import PLAN_RULES, Agent, Talk, follow_up
+from assistant.agent import PLAN_RULES, Agent, Talk, follow_up, shows_who
 from assistant.screen import Element, Screen
 
 
@@ -105,6 +105,34 @@ def test_the_list_of_times(monkeypatch, tmp_path):
         t.save()
     lines = (tmp_path / "times.txt").read_text("utf-8").splitlines()
     assert len(lines) == times.KEPT and lines[0].endswith("look 0.1 | in all 0.0")
+
+
+def test_a_message_never_goes_out_unseen_into_an_unnamed_chat():
+    laptop, asked = PretendLaptop(), []
+    laptop.app, laptop.who = "chat", "Family group"
+    write = plan(("type", 2, "hi"), ("click", 3, ""), ("done", 0, "Sent."))
+    brain = Planner(write, plan(("click", 3, "")), plan(("done", 0, "ok")))
+    run(brain, laptop, confirm=lambda what, why: asked.append(why) and False)
+    assert laptop.sent == [] and "doesn't show whose chat it is" in brain.messages[1]
+    assert len(asked) == 1 and "I can't see whose chat this is" in asked[0]  # if the model insists, the user hears about it
+
+
+def chat_window(title="WhatsApp", texts=(), box="Type a message", value="", people=("Arun K", "Amma")):
+    return Screen(title, "WhatsApp.exe", [*[Element(i, "list item", p) for i, p in enumerate(people, 1)],
+                                          Element(8, "edit", box, value, can_type=True), Element(9, "button", "Send")], list(texts))
+
+
+@pytest.mark.parametrize(("request_", "screen", "shown"), [
+    ("Message Arun that I am late", chat_window(value="I am late"), False),
+    ("Message Arun that I am late", chat_window(value="Arun, I am late"), False),
+    ("Message Arun that I am late", chat_window(texts=["Arun K", "online"], value="I am late"), True),
+    ("Message Arun that I am late", chat_window(texts=["Amma"], value="I am late"), False),
+    ("Whatsappil ammakku njan ethi ennu message ayakku", chat_window(box="Type to Amma", value="njan ethi"), True),
+    ("വാട്സാപ്പിൽ മീരയ്ക്ക് നാളെ വരാം എന്ന് മെസ്സേജ് അയക്കൂ", chat_window(texts=["Meera"], value="നാളെ വരാം"), True),
+    ("send it", chat_window(), True),
+])
+def test_does_the_window_show_who_gets_it(request_, screen, shown):
+    assert shows_who(request_, screen) is shown
 
 
 def test_the_model_is_told_what_a_switch_and_a_send_did():
