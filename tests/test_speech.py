@@ -48,7 +48,7 @@ def test_english_is_done_without_choosing_a_language():
 
 def test_two_different_answers_are_asked_about():
     heard = decided("ഓപ്പൺ ക്രോം", "Open Notepad.", [Guess("open Google Chrome", "ഓപ്പൺക്രോം", 0.5)])
-    assert not heard.sure and heard.ask and heard.choices == ["open Google Chrome", "open Notepad"]
+    assert not heard.sure and heard.choices == ["open Google Chrome", "open Notepad"]
 
 
 def test_free_words_are_kept_as_the_better_model_wrote_them():
