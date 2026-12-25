@@ -153,6 +153,16 @@ class Reader:
                                 (int(left), int(top), int(left + width), int(top + height)), handle=item))
         return made
 
+    def where(self, element: Element) -> Element:
+        """The same control at the place where it is now. A page moves things when something opens."""
+        try:
+            now = element.handle.CurrentBoundingRectangle
+            if now.right > now.left and now.bottom > now.top:
+                element.rect = (now.left, now.top, now.right, now.bottom)
+        except (comtypes.COMError, AttributeError):
+            pass
+        return element
+
     def menu(self, hwnd: int) -> list[Element]:
         """What stands in the menu that is open over this window."""
         screen, pid = Screen("", ""), windows.process_id(hwnd)

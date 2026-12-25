@@ -27,6 +27,7 @@ class PretendHands:
     # What the user's own window answers. problems = {"type": "no box"} makes one of these go wrong.
     problems: dict = {}
     harmless = True
+    page = 0
 
     def _note(self, name, *what):
         self.did.append((name, *what))
@@ -54,8 +55,8 @@ class PretendHands:
     def enter_is_harmless(self):
         return self.harmless
 
-    def copy_picture(self, address, browser, paste, tell):
-        return "Tabby cat", self._note("copy_picture", address, browser, paste)
+    def copy_picture(self, addresses, browser, paste, tell):
+        return "Tabby cat", addresses[self.page], self._note("copy_picture", addresses[0], browser, paste)
 
 
 def do(said, hands=None):
@@ -143,6 +144,9 @@ def test_works_the_window_in_front(said, did):
 
 def test_the_picked_picture_is_named():
     assert do("find an image of a cat, copy it and paste it here")[0].message == "Copied “Tabby cat” and pasted it here."
+    hands = PretendHands()
+    hands.page = 1
+    assert "from Bing, because Google gave none" in do("find an image of a cat, copy it and paste it here", hands)[0].message
 
 
 def test_enter_asks_when_it_could_send_something():

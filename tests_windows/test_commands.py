@@ -156,7 +156,7 @@ def gallery(tmp_path, monkeypatch):
     handler.log_message = lambda *_: None
     web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=web.serve_forever, daemon=True).start()
-    monkeypatch.setattr(instant_module, "PICTURES", f"http://127.0.0.1:{web.server_port}/?q={{}}")
+    monkeypatch.setattr(instant_module, "PICTURES", (f"http://127.0.0.1:{web.server_port}/?q={{}}",))
     yield
     web.shutdown()
 
@@ -172,17 +172,10 @@ def test_copies_a_picture_and_pastes_it_where_the_user_was(say, chrome, chat, ga
     assert until(lambda: chat.state()["pasted"] == [600, 400])
 
 
-@pytest.mark.parametrize("address", ["", "https://www.bing.com/images/search?q={}"])
-def test_real_pages_of_pictures(say, laptop, chrome, chat, monkeypatch, address):
-    """Google may refuse a computer in a data centre, so this one only reports. Bing's page works in much the same way."""
-    if address:
-        monkeypatch.setattr(instant_module, "PICTURES", address)
+def test_real_pages_of_pictures(say, laptop, chrome, chat):
+    """Google refuses computers in a data centre, such as this one, so here the picture comes from Bing."""
     windows.show(chat.window)
     chat.put_cursor("Page")
     outcome = say("open chrome and find an image of a cat, copy it and paste it here")
     print("   ", outcome.message, chat.state()["pasted"])
-    page = next((w for w in windows.on_taskbar() if "cat" in windows.title(w).lower() and w != chat.window), 0)
-    if page:
-        screen = laptop.reader.read(page)
-        print("   ", screen.title, [t[:60] for t in screen.texts[:12]])
-        print("   ", [(p.name[:30], p.rect) for p in laptop.reader.pictures(page)][:12])
+    assert outcome.ok and chat.state()["pasted"]

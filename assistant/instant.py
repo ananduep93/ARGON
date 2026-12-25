@@ -43,7 +43,7 @@ SEARCH = {
     "flipkart": "https://www.flipkart.com/search?q={}", "wikipedia": "https://en.wikipedia.org/w/index.php?search={}",
     "maps": "https://www.google.com/maps/search/{}", "spotify": "https://open.spotify.com/search/{}",
 }
-PICTURES = "https://www.google.com/search?udm=2&q={}"
+PICTURES = ("https://www.google.com/search?udm=2&q={}", "https://www.bing.com/images/search?q={}")  # the second when the first fails
 SKIP = {"node_modules", ".git", "__pycache__", ".venv", "venv", "AppData", "$RECYCLE.BIN", ".next", "dist", "build"}
 # Opening one of these runs it, so a spoken file name may only show where it is.
 RUNS = {".exe", ".msi", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".jse", ".wsf", ".scr", ".com", ".reg", ".hta", ".lnk", ".url",
@@ -78,7 +78,7 @@ class Hands(Protocol):
     def enter_is_harmless(self) -> bool: ...
     def type(self, text: str, patience: float = 0.5) -> str: ...
     def scroll(self, way: str) -> str: ...
-    def copy_picture(self, address: str, browser: str, paste: bool, tell: Callable[[str], None]) -> tuple[str, str]: ...
+    def copy_picture(self, addresses: list[str], browser: str, paste: bool, tell: Callable[[str], None]) -> tuple[str, str, str]: ...
 
 
 @dataclass
@@ -223,14 +223,16 @@ class Instant:
                        [("Yes, press Enter", lambda: self._try("Pressed Enter.", self.hands.key, "enter"))])
 
     def _picture(self, query: str, then: str, browser: str) -> Outcome:
-        address = PICTURES.format(quote_plus(query))
+        addresses = [page.format(quote_plus(query)) for page in PICTURES]
         if then == "show":
-            return self._say(f"Pictures of “{query}”.", self.hands.open_page, address, browser)
+            return self._say(f"Pictures of “{query}”.", self.hands.open_page, addresses[0], browser)
         self.tell(f"Finding a picture of {query}")
-        name, problem = self.hands.copy_picture(address, browser, then == "paste", self.tell)
+        name, used, problem = self.hands.copy_picture(addresses, browser, then == "paste", self.tell)
         if problem:
             return Outcome(problem, ok=False)
         which = f"“{_short(name)}”" if name else "the first good picture"
+        if used != addresses[0]:
+            which += " from Bing, because Google gave none,"
         return Outcome(f"Copied {which} and pasted it here." if then == "paste" else f"Copied {which}. Say “paste” where you want it.")
 
     @staticmethod

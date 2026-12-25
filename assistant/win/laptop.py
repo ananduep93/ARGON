@@ -5,6 +5,7 @@ import json
 import re
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -190,34 +191,36 @@ class WindowsHands:
 
     # --- pictures ---
 
-    def copy_picture(self, address: str, browser: str, paste: bool,
-                     tell: Callable[[str], None] = lambda words: None) -> tuple[str, str]:
-        """Copy the first good picture from a page of pictures and, if wanted, paste it where the user was.
-        Answers with the picture's name and what went wrong."""
-        home, before = windows.in_use(), set(windows.on_taskbar())
+    def copy_picture(self, addresses: list[str], browser: str, paste: bool,
+                     tell: Callable[[str], None] = lambda words: None) -> tuple[str, str, str]:
+        """Copy the first good picture from a page of pictures and, if wanted, paste it where the user was. When the first
+        page gives none, the next one is tried. Answers with the picture's name, its page and what went wrong."""
+        home, name, used = windows.in_use(), None, ""
         if paste and home:
             _, problem = self._reach()
             if problem:
-                return "", problem
-        apps.open_new_window(address, browser)
-        page = self._new_window(before)
-        if not page:
-            return "", "The page with the pictures didn't open in time."
-        tell("Choosing a picture")
-        name = self._copy_first(page)
+                return "", "", problem
+        for used in addresses:
+            before = set(windows.on_taskbar())
+            apps.open_new_window(used, browser)
+            page = self._new_window(before)
+            if page:
+                tell("Choosing a picture")
+                if (name := self._copy_first(page)) is not None:
+                    break
         if name is None:
-            return "", ("I opened the pictures, but I couldn't copy one. Right-click the one you want, choose “Copy image”, go back to "
-                        "your window and say “paste”.")
+            return "", "", ("I opened the pictures, but I couldn't copy one. Right-click the one you want, choose “Copy image”, "
+                            "go back to your window and say “paste”.")
         if not paste:
-            return name, ""
+            return name, used, ""
         if not home or not windows.exists(home):
-            return name, "It's copied. Click where you want it, and say “paste”."
+            return name, used, "It's copied. Click where you want it, and say “paste”."
         tell("Pasting it")
         self.checkpoint()
         if not windows.show(home, 2):
-            return name, "It's copied, but Windows didn't let me go back to your window. Click there and say “paste”."
+            return name, used, "It's copied, but Windows didn't let me go back to your window. Click there and say “paste”."
         time.sleep(0.25)  # the window needs a moment to put its cursor back
-        return name, self.key("ctrl+v")
+        return name, used, self.key("ctrl+v")
 
     def _new_window(self, before: set[int], seconds: float = 12) -> int:
         end = time.monotonic() + seconds
@@ -229,30 +232,47 @@ class WindowsHands:
             time.sleep(0.05)
         return 0
 
-    def _copy_first(self, page: int, seconds: float = 12) -> str | None:
-        end, tried = time.monotonic() + seconds, []
-        while time.monotonic() < end and len(tried) < 4:
+    def _copy_first(self, page: int, seconds: float = 9) -> str | None:
+        started, tried = time.monotonic(), []
+        while time.monotonic() < started + seconds and len(tried) < 4:
             self.checkpoint()
             good = [p for p in self.reader.pictures(page) if _is_good(p, windows.rect(page)) and p.rect not in tried]
+            if not good and time.monotonic() > started + 3:  # the page may not say that they are pictures
+                good = [p for p in self._boxes(page) if p.rect not in tried]
             if not good:
                 time.sleep(0.15)
                 continue
-            small = good[0]
+            small, tallest = good[0], max(p.rect[3] - p.rect[1] for p in good)
             tried.append(small.rect)
             # The page shows small copies. A click opens the big one next to them.
             keys.click(*_middle(small))
-            big = self._bigger(page, small, {p.rect for p in good})
-            if (big and self._copy(page, big)) or self._copy(page, small):
+            big = self._bigger(page, small, {p.rect for p in good}, tallest)
+            if (big and self._copy(page, big)) or self._copy(page, self.reader.where(small)):
                 return small.name or (big.name if big else "")
         return None
 
-    def _bigger(self, page: int, small: Element, had: set) -> Element | None:
+    def _boxes(self, page: int) -> list[Element]:
+        """Links and buttons as big as a picture with a line of words under it."""
+        found = []
+        for e in self.reader.read(page).elements:
+            left, top, right, bottom = e.rect
+            if e.role in ("link", "button", "list item") and 110 <= right - left <= 700 and 110 <= bottom - top <= 600:
+                upper = replace(e, rect=(left, top, right, top + (bottom - top) * 6 // 10))
+                if _is_good(upper, windows.rect(page)):
+                    found.append(upper)
+        return found
+
+    def _bigger(self, page: int, small: Element, had: set, tallest: int) -> Element | None:
+        """The big copy: taller than everything in the rows, or bigger and with the same name."""
         end, best = time.monotonic() + 2.5, None
+
+        def is_it(p: Element) -> bool:
+            tall = p.rect[3] - p.rect[1] >= 1.25 * tallest
+            return p.rect not in had and _is_good(p, windows.rect(page)) and _area(p) > 1.5 * _area(small) and (
+                tall or bool(p.name) and p.name == small.name)
         while time.monotonic() < end:
             time.sleep(0.15)
-            new = [p for p in self.reader.pictures(page) if p.rect not in had and _area(p) > 1.5 * _area(small)
-                   and _is_good(p, windows.rect(page))]
-            found = max(new, key=_area, default=None)
+            found = max(filter(is_it, self.reader.pictures(page)), key=_area, default=None)
             if found and best and found.rect == best.rect:
                 time.sleep(0.4)  # the sharp version arrives a little after the first one
                 return found
