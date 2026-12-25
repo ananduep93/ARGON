@@ -1,0 +1,59 @@
+name: Compare speech and AI models
+
+on:
+  workflow_dispatch:
+    inputs:
+      speech:
+        description: Speech models (int8 fp32 whisper omni), or empty
+        default: "int8 fp32 omni whisper"
+      brains:
+        description: Ollama models as a JSON list, or []
+        default: '["qwen3.5:9b"]'
+
+permissions:
+  contents: read
+
+jobs:
+  speech:
+    if: inputs.speech != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+      - run: pip install piper-tts faster-whisper huggingface_hub transformers scipy torch --extra-index-url https://download.pytorch.org/whl/cpu
+      - run: python tools/compare_speech.py clips --make int8 fp32
+      - uses: actions/upload-artifact@v4
+        with:
+          name: logits
+          path: |
+            clips/logits-*
+            clips/*.txt
+            conformer-int8/vocab.txt
+      - run: python tools/compare_speech.py clips $SPEECH
+        env:
+          SPEECH: ${{ inputs.speech }}
+
+  brains:
+    if: inputs.brains != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ${{ fromJSON(inputs.brains) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+      - name: Start Ollama with the model
+        run: |
+          docker run -d --name ollama -p 11434:11434 ollama/ollama
+          sleep 5
+          docker exec ollama ollama pull "${{ matrix.model }}"
+      - run: python tools/try_model.py "${{ matrix.model }}"
