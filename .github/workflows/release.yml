@@ -50,7 +50,9 @@ jobs:
           (Get-Content assistant\__init__.py) -replace '^VERSION = .*', 'VERSION = "0.0.1"' | Set-Content assistant\__init__.py
           python packaging/prepare.py
           pyinstaller --noconfirm packaging/app.spec
-          $p = Start-Process dist\ARGON\ARGON.exe "--update-now" -PassThru -Wait
+          # "-Wait" would also wait for the updated app, which stays open.
+          $p = Start-Process dist\ARGON\ARGON.exe "--update-now" -PassThru
+          if (-not $p.WaitForExit(300000)) { throw "looking for the update took too long" }
           Get-Content "$env:LOCALAPPDATA\ARGON\update.txt"
           $exe = "$env:LOCALAPPDATA\Programs\ARGON\ARGON.exe"
           foreach ($i in 1..120) { if ((Test-Path $exe) -and (Get-Process ARGON -ErrorAction SilentlyContinue)) { break }; Start-Sleep 1 }

@@ -12,7 +12,13 @@ function Wait-For([scriptblock]$Check, [string]$What) {
     throw "never happened: $What"
 }
 
-Start-Process $Old "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait
+# "Start-Process -Wait" also waits for everything the program starts, and an update starts the app, which stays open.
+function Run([string]$Program, [string]$Options) {
+    $process = Start-Process $Program $Options -PassThru
+    if (-not $process.WaitForExit(180000)) { throw "$Program is still busy after 3 minutes" }
+}
+
+Run $Old "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
 New-Item -ItemType Directory -Force "$data\speech\ml-test" | Out-Null
 '{"set_up": true, "voice_language": "ml", "sites": {"My site": "https://example.com"}}' | Set-Content "$data\settings.json"
 "model" | Set-Content "$data\speech\ml-test\model.onnx"
@@ -21,10 +27,10 @@ Start-Process $exe "--tray"
 Wait-For { (Copies).Count -eq 1 } "the old copy starts"
 $oldId = (Copies)[0].Id
 Start-Sleep 5
-Start-Process $exe "--tray" -Wait          # a second start must close itself
+Run $exe "--tray"          # a second start must close itself
 if ((Copies).Count -ne 1) { throw "two copies of the old version run" }
 
-Start-Process $New "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE=1" -Wait
+Run $New "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE=1"
 Wait-For { (Copies).Count -ge 1 -and (Copies)[0].Id -ne $oldId } "the new copy starts"
 Start-Sleep 6
 $now = Copies
@@ -38,7 +44,7 @@ if (-not (Test-Path "$data\speech\ml-test\model.onnx")) { throw "models were los
 if (Test-Path "$data\errors.log") { if ((Get-Item "$data\errors.log").Length) { Get-Content "$data\errors.log"; throw "the app wrote errors" } }
 "OK: one copy runs, version $version, settings and models kept"
 
-Start-Process "$env:LOCALAPPDATA\Programs\$name\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES" -Wait
+Run "$env:LOCALAPPDATA\Programs\$name\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES"
 Wait-For { -not (Test-Path $exe) } "it uninstalls"
 if (Copies) { throw "a copy runs after uninstalling" }
 "OK: uninstalls while running"
