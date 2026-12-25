@@ -36,3 +36,14 @@ jobs:
         run: pip install transformers scipy torch --extra-index-url https://download.pytorch.org/whl/cpu
       - run: python tools/make_clips.py clips
       - run: python tools/try_speech.py clips
+
+  cloud:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install numpy
+      - run: python tools/try_cloud.py
