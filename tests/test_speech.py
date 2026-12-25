@@ -137,7 +137,7 @@ def test_an_app_name_that_was_not_understood_is_never_typed():
 def test_english_words_to_type_are_written_in_english_letters():
     gap = Gap("type", None, "", 0, 9, 0.2, None, True)
     assert fill(gap, ("യ് ആം ലേറ്ററ് ദഡേ", "I am late today.", -0.12)) == [Command("type", "I am late today")]
-    assert fill(gap, ("നാളെ വരാം", "Nali very", -0.1)) == [Command("type", "നാളെ വരാം")]
+    assert fill(gap, ("നാളെ രാവിലെ വരാം", "Nali Ravili Vadam.", -0.55)) == [Command("type", "നാളെ രാവിലെ വരാം")]
 
 
 def test_music_in_the_background_does_not_keep_it_open():
