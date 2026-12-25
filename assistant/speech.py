@@ -7,6 +7,7 @@ import numpy as np
 
 from .hearing import Book, Guess, alike, tidy
 from .models import SPEECH
+from .words import key
 
 RATE = 16_000
 LONGEST = 30  # seconds
@@ -98,7 +99,8 @@ class Listener:
         if not text:
             return Heard("")
         if language != "ml":  # this model gives only words, so compare how they sound
-            return Heard(text, text, choices=alike(text, book))
+            exact = next((command for said, command in book.items() if key(said) == key(text)), "")
+            return Heard(exact, text, sure=True) if exact else Heard(text, text, choices=alike(text, book))
         with self._lock:
             asr = self._model(language).asr
             if self._book is None or self._book.book is not book:
