@@ -42,26 +42,35 @@ def clean(text):
 def main():
     listener = Listener()
     for language, model in models.SPEECH.items():
-        files = sorted(Path(sys.argv[1]).glob(f"{language}-*.wav"))
-        if not files:
+        folder = Path(sys.argv[1])
+        if not list(folder.glob(f"{language}-*.wav")):
             continue
         if not model.ready:
             print("downloading", model.title, models.readable(model.size))
             models.download(model, lambda done, total: None)
         listener.words(np.random.default_rng(0).normal(0, 0.05, RATE).astype(np.float32), language)  # warm up
-        words = letters = wrong_words = wrong_letters = 0
-        for path in files:
-            wanted, sound = clean(path.with_suffix(".txt").read_text("utf-8")), load(path)
-            started = time.monotonic()
-            heard = listener.words(sound, language)
-            took = time.monotonic() - started
-            got = clean(heard)
-            words, letters = words + len(wanted), letters + len(" ".join(wanted))
-            wrong_words += distance(wanted, got)
-            wrong_letters += distance(" ".join(wanted), " ".join(got))
-            print(f"{path.stem} {len(sound) / RATE:.1f}s in {took:.1f}s | {heard} | command: {parse(heard)}", flush=True)
-        print(f"\n{model.title}: {len(files)} clips, {100 * wrong_words / words:.0f}% of words and "
-              f"{100 * wrong_letters / letters:.0f}% of letters wrong\n")
+        for kind in ("read", "command"):
+            measure(listener, language, kind, sorted(folder.glob(f"{language}-{kind}-*.wav")))
+        print(flush=True)
+
+
+def measure(listener, language, kind, files):
+    words = letters = wrong_words = wrong_letters = understood = 0
+    for path in files:
+        wanted, sound = clean(path.with_suffix(".txt").read_text("utf-8")), load(path)
+        started = time.monotonic()
+        heard = listener.words(sound, language)
+        took = time.monotonic() - started
+        got = clean(heard)
+        words, letters = words + len(wanted), letters + len(" ".join(wanted))
+        wrong_words += distance(wanted, got)
+        wrong_letters += distance(" ".join(wanted), " ".join(got))
+        understood += parse(heard) is not None and parse(heard) == parse(path.with_suffix(".txt").read_text("utf-8"))
+        print(f"{path.stem} {len(sound) / RATE:.1f}s in {took:.1f}s | {heard} | command: {parse(heard)}", flush=True)
+    if files:
+        print(f"== {language} {kind}: {len(files)} clips, {100 * wrong_words / words:.0f}% of words and "
+              f"{100 * wrong_letters / letters:.0f}% of letters wrong"
+              + (f", {understood} understood as the same command" if kind == "command" else ""))
 
 
 if __name__ == "__main__":

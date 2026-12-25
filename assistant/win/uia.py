@@ -112,7 +112,8 @@ class Reader:
     def click(self, element: Element) -> str:
         item = element.handle
         try:
-            if not element.can_type:
+            # A list row is clicked like a person would: many apps open it only on a real click.
+            if not element.can_type and element.role not in ("list item", "tree item", "row"):
                 for number, interface, method in ((INVOKE, UIA.IUIAutomationInvokePattern, "Invoke"),
                                                   (SELECT, UIA.IUIAutomationSelectionItemPattern, "Select"),
                                                   (TOGGLES, UIA.IUIAutomationTogglePattern, "Toggle"),

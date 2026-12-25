@@ -22,3 +22,17 @@ jobs:
           sleep 5
           docker exec ollama ollama pull qwen3.5:4b
       - run: python tools/try_model.py
+
+  speech:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+      - name: Libraries only the test clips need
+        run: pip install transformers scipy torch --extra-index-url https://download.pytorch.org/whl/cpu
+      - run: python tools/make_clips.py clips
+      - run: python tools/try_speech.py clips

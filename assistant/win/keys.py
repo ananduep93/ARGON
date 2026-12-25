@@ -60,10 +60,10 @@ def write(text: str) -> None:
     for i, line in enumerate(text.replace("\r\n", "\n").split("\n")):
         if i:
             press("shift+enter")  # a plain Enter would send the message in most chat apps
-        units = line.encode("utf-16-le")
-        for j in range(0, len(units), 2):
-            unit = int.from_bytes(units[j:j + 2], "little")
-            _send(_key(scan=unit, flags=0x0004), _key(scan=unit, flags=0x0004 | 0x0002))
+        for letter in line:
+            code = letter.encode("utf-16-le")  # an emoji is two halves, and they must arrive together
+            halves = [int.from_bytes(code[j:j + 2], "little") for j in range(0, len(code), 2)]
+            _send(*[_key(scan=h, flags=0x0004) for h in halves], *[_key(scan=h, flags=0x0004 | 0x0002) for h in halves])
             time.sleep(0.004)
 
 
