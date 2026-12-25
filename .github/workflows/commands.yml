@@ -1,0 +1,34 @@
+name: Try the command hearing
+
+# Uses the measurements that an earlier "Compare speech and AI models" run kept.
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Number of that run
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  commands:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install numpy
+      - uses: actions/download-artifact@v4
+        with:
+          name: logits
+          path: kept
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - run: |
+          cp $(find kept -name vocab.txt | head -1) kept/clips/
+          python tools/try_commands.py kept/clips int8
+          python tools/try_commands.py kept/clips fp32 | tail -1
