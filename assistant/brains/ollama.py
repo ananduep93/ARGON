@@ -31,7 +31,7 @@ class Ollama:
             "think": False,
             "stream": False,
             "keep_alive": f"{self.keep_minutes}m",  # then the GPU memory is free again, for games
-            "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 400},
+            "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 800},
         }, timeout=300)
         return reply.get("message", {}).get("content", "")
 
