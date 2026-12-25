@@ -152,3 +152,46 @@ def test_a_download_reports_and_finishes(app, monkeypatch):
     row.button.click()
     assert until(lambda: row.button.text() == "Ready")
     assert row.note.text() == "facts"
+
+
+def offer(app, monkeypatch, tmp_path):
+    from assistant import updates
+    release = updates.Release("9.0.0", "https://example.invalid/x.exe", 90_000_000, "0" * 64)
+    started, quits = [], []
+    monkeypatch.setattr(updates, "newest", lambda: release)
+    monkeypatch.setattr(updates, "install", started.append)
+    app.quit = lambda: quits.append(True)
+    return updates, started, quits
+
+
+def test_an_update_installs_only_after_a_yes(app, monkeypatch, tmp_path):
+    updates, started, quits = offer(app, monkeypatch, tmp_path)
+    monkeypatch.setattr(updates, "fetch", lambda release, progress: (progress(1, 2), tmp_path / "setup.exe")[1])
+    app.check_updates(asked=True)
+    assert until(lambda: "Version 9.0.0 is out" in app.bar.line.text())
+    assert started == [] and quits == []
+    press(app, "Update now (90 MB)")
+    assert until(lambda: quits)
+    assert started == [tmp_path / "setup.exe"]
+
+
+def test_a_broken_update_changes_nothing(app, monkeypatch, tmp_path):
+    updates, started, quits = offer(app, monkeypatch, tmp_path)
+
+    def broken(release, progress):
+        raise updates.UpdateError("Nothing changed.")
+    monkeypatch.setattr(updates, "fetch", broken)
+    app.check_updates(asked=True)
+    assert until(lambda: "is out" in app.bar.line.text())
+    press(app, "Update now (90 MB)")
+    assert until(lambda: app.bar.line.text() == "Nothing changed.")
+    assert started == [] and quits == [] and not app.busy
+
+
+def test_the_daily_look_can_be_switched_off(app, monkeypatch):
+    looks = []
+    monkeypatch.setattr(sys.modules["assistant.updates"], "newest", lambda: looks.append(1))
+    app.settings.look_for_updates = False
+    app.check_updates()
+    time.sleep(0.1)
+    assert looks == []

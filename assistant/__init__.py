@@ -3,3 +3,4 @@
 # The name lives here and nowhere else, so changing it is a one-line job.
 APP_NAME = "ARGON"
 VERSION = "0.1.0"
+REPO = "ananduep93/ARGON"  # where updates come from

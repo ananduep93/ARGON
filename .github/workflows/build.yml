@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -45,6 +46,18 @@ jobs:
           if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
           iscc packaging\installer.iss
           Get-ChildItem dist\*.exe | Get-FileHash | Format-List
+      - name: Make an older version, install it, update it
+        shell: pwsh
+        run: |
+          $new = (Get-ChildItem dist\*Setup*.exe).FullName
+          $version = python -c "from assistant import VERSION; print(VERSION)"
+          (Get-Content assistant\__init__.py) -replace '^VERSION = .*', 'VERSION = "0.0.1"' | Set-Content assistant\__init__.py
+          python packaging/prepare.py
+          pyinstaller --noconfirm --distpath old\dist --workpath old\build packaging/app.spec
+          (Get-Content packaging\installer.iss) -replace '\.\.\\dist', '..\old\dist' | Set-Content packaging\old.iss
+          iscc /Q packaging\old.iss
+          git checkout assistant/__init__.py
+          .\tests_windows\try_update.ps1 -Old (Get-ChildItem old\dist\*Setup*.exe).FullName -New $new -NewVersion $version
       - uses: actions/upload-artifact@v4
         with:
           name: installer

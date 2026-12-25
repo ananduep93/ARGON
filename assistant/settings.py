@@ -23,6 +23,7 @@ class Settings:
     voice: bool = False  # the microphone is never opened while this is off
     voice_language: str = "en"  # "en" or "ml"
     start_with_windows: bool = False
+    look_for_updates: bool = True  # asks GitHub once a day whether there is a newer version
     sites: dict[str, str] = field(default_factory=lambda: {"InfinityKit": "https://www.infinitykit.online"})
 
     @classmethod

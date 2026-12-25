@@ -89,7 +89,8 @@ class SettingsWindow(QWidget):
     saved = Signal()
 
     def __init__(self, settings, jobs: dict[str, Job], ollama_state: Callable[[], str], start_ollama: Callable[[], None],
-                 get_key: Callable[[], str | None], set_key: Callable[[str | None], None]):
+                 get_key: Callable[[], str | None], set_key: Callable[[str | None], None],
+                 check_updates: Callable[[], None] = lambda: None):
         super().__init__()
         self.settings, self._ollama_state, self._start_ollama = settings, ollama_state, start_ollama
         self._get_key, self._set_key = get_key, set_key
@@ -153,10 +154,13 @@ class SettingsWindow(QWidget):
         self.body.addWidget(self.claude)
         self.body.addWidget(self.key)
 
-        self._section("Start", "")
+        self._section("Start and updates", "")
         self.start = QCheckBox("Start with Windows, quietly in the tray")
         self.start.setChecked(settings.start_with_windows)
         self.body.addWidget(self.start)
+        self.updates = QCheckBox("Look for a newer version on GitHub once a day, and ask before installing it")
+        self.updates.setChecked(settings.look_for_updates)
+        self.body.addWidget(self.updates)
 
         self.problem = label("", "soft")
         self.problem.hide()
@@ -164,6 +168,7 @@ class SettingsWindow(QWidget):
         self.body.addStretch(1)
         end = QHBoxLayout()
         end.addWidget(label(f"Version {VERSION}", "soft"), 1)
+        end.addWidget(button("Check for updates", "quiet", check_updates))
         end.addWidget(button("Save", "main", self.save))
         self.body.addLayout(end)
         self.refresh()
@@ -220,6 +225,7 @@ class SettingsWindow(QWidget):
         s = self.settings
         s.brain = "claude" if self.claude.isChecked() else "laptop"
         s.voice, s.start_with_windows, s.set_up = self.voice.isChecked(), self.start.isChecked(), True
+        s.look_for_updates = self.updates.isChecked()
         ready = [code for code, row in zip(SPEECH, self.rows[1:], strict=True) if row.job.is_ready()]
         if s.voice and s.voice_language not in ready:
             s.voice_language = ready[0]

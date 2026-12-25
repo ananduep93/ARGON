@@ -18,7 +18,7 @@ SolidCompression=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
-CloseApplications=yes
+CloseApplications=no
 WizardStyle=modern
 
 [Files]
@@ -32,6 +32,41 @@ Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppName}.exe"
 
 [Run]
 Filename: "{app}\{#AppName}.exe"; Description: "Open {#AppName}"; Flags: nowait postinstall skipifsilent
+; After an update the new version opens by itself, in the tray.
+Filename: "{app}\{#AppName}.exe"; Parameters: "--tray"; Flags: nowait; Check: IsUpdate
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "{#AppName}"; Flags: uninsdeletevalue dontcreatekey
+
+[Code]
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
+
+{ Files can only be replaced, and the new copy can only be the one copy, when the old one has closed. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Tries, Code: Integer;
+begin
+  Result := '';
+  Tries := 0;
+  while CheckForMutexes('{#AppName}-running') and (Tries < 100) do
+  begin
+    { The app closes itself for an update. After 5 seconds, or when this is no update, close it. }
+    if (Tries = 50) or ((Tries = 0) and not IsUpdate) then
+      Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM "{#AppName}.exe"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    Sleep(100);
+    Tries := Tries + 1;
+  end;
+  if CheckForMutexes('{#AppName}-running') then
+    Result := '{#AppName} is still open. Right-click its icon near the clock, choose Quit, and try again.';
+end;
+
+procedure CurUninstallStepChanged(Step: TUninstallStep);
+var
+  Code: Integer;
+begin
+  if Step = usUninstall then
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM "{#AppName}.exe"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;

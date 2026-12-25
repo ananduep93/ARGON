@@ -11,11 +11,11 @@ import sys
 import threading
 from ctypes import wintypes
 
-from PySide6.QtCore import QAbstractNativeEventFilter, QLockFile, QObject, QTimer, Signal
+from PySide6.QtCore import QAbstractNativeEventFilter, QObject, QTimer, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
-from . import APP_NAME, VERSION, models
+from . import APP_NAME, VERSION, models, updates
 from .agent import Agent, Talk
 from .brains import BrainError, ollama
 from .instant import Instant
@@ -45,6 +45,9 @@ class News(QObject):
     question = Signal(str)
     finished = Signal(str, object, bool)  # message, choices, stay on screen
     heard = Signal(str)
+    update_found = Signal(object, bool)  # the release or None, and whether the user asked
+    update_ready = Signal(object)
+    update_progress = Signal(int)
 
 
 class Shortcut(QAbstractNativeEventFilter):
@@ -93,17 +96,23 @@ class Assistant(QObject):
         n.question.connect(self.bar.face_question)
         n.finished.connect(self._finished)
         n.heard.connect(self._heard)
+        n.update_found.connect(self._update_found)
+        n.update_ready.connect(self._install_update)
+        n.update_progress.connect(lambda percent: self.bar.face_work(f"Downloading the update, {percent}%", can_stop=False))
+        self._offer = None
 
         self.tray = QSystemTrayIcon(icon(), self)
         self.tray.setToolTip(f"{APP_NAME}: Ctrl + Alt + Space")
         menu = QMenu()
-        for text, do in (("Ask", self.show_bar), ("Settings", self.open_settings), ("Quit", self.quit)):
+        for text, do in (("Ask", self.show_bar), ("Settings", self.open_settings),
+                         ("Check for updates", lambda: self.check_updates(asked=True)), ("Quit", self.quit)):
             action = QAction(text, menu)
             action.triggered.connect(do)
             menu.addAction(action)
         self._menu = menu
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(lambda why: self.show_bar() if why == QSystemTrayIcon.ActivationReason.Trigger else None)
+        self.tray.messageClicked.connect(self._show_offer)
         self.tray.show()
 
         self.shortcut = Shortcut(self._shortcut_pressed)
@@ -116,6 +125,12 @@ class Assistant(QObject):
 
         threading.Thread(target=self.hands.load_apps, daemon=True).start()
         threading.Thread(target=self._work, daemon=True).start()
+        self._daily = QTimer(self, interval=24 * 60 * 60 * 1000)
+        self._daily.timeout.connect(self.check_updates)
+        if getattr(sys, "frozen", False):  # only an installed copy can update itself
+            updates.clean_up()
+            self._daily.start()
+            QTimer.singleShot(20_000, self, self.check_updates)
         if not self.settings.set_up:
             self.open_settings()
         elif not quiet_start:
@@ -303,7 +318,7 @@ class Assistant(QObject):
             self.window = SettingsWindow(
                 self.settings, jobs,
                 lambda: "running" if brain.is_running() else "stopped" if ollama.installed_program() else "missing",
-                ollama.start, api_key, set_api_key)
+                ollama.start, api_key, set_api_key, lambda: self.check_updates(asked=True))
             self.window.saved.connect(self._settings_saved)
         self.bar.hide()
         self.window.refresh()
@@ -341,6 +356,70 @@ class Assistant(QObject):
             apps.set_start_with_windows(self.settings.start_with_windows, APP_NAME, f'"{sys.executable}" --tray')
         self.show_bar()
 
+    # --- updates ---
+
+    def check_updates(self, asked: bool = False) -> None:
+        if not asked and not self.settings.look_for_updates:
+            return
+
+        def work():
+            try:
+                self.news.update_found.emit(updates.newest(), asked)
+            except updates.UpdateError as error:
+                if asked:
+                    self.news.finished.emit(str(error), [], True)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _update_found(self, release, asked: bool) -> None:
+        if release is None:
+            if asked and not self.busy:
+                self._finished(f"You have the newest version, {VERSION}.", [], False)
+            return
+        self._offer = release
+        if asked:
+            self._show_offer()
+        else:  # a quiet note, because they may be in the middle of something
+            self.tray.showMessage(APP_NAME, f"Version {release.version} is ready. Click here to see it.", icon())
+
+    def _show_offer(self) -> None:
+        if self._offer is None or self.busy:
+            return
+        release = self._offer
+        text = f"Version {release.version} is out, and you have {VERSION}. Your settings and AI models stay as they are."
+        self.bar.face_answer(text, [(f"Update now ({models.readable(release.size)})", self._download_update)])
+        self.bar.show()
+
+    def _download_update(self) -> None:
+        if self.busy or self._offer is None:
+            return
+        self.busy, release = True, self._offer
+        QTimer.singleShot(0, self, self.bar.show)  # the button that was pressed hides the box first
+        self.bar.face_work("Downloading the update", can_stop=False)
+
+        def work():
+            last = -1
+
+            def progress(done, total):
+                nonlocal last
+                if (percent := 100 * done // total) != last:
+                    last = percent
+                    self.news.update_progress.emit(percent)
+            try:
+                self.news.update_ready.emit(updates.fetch(release, progress))
+            except updates.UpdateError as error:
+                self.news.finished.emit(str(error), [], True)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _install_update(self, installer) -> None:
+        self.bar.face_work("Updating. I'll be back in a moment.", can_stop=False)
+        try:
+            updates.install(installer)
+        except OSError:
+            log.exception("update")
+            self._finished("Windows didn't let the update start. Nothing changed.", [], True)
+            return
+        self.quit()  # the installer is waiting for this copy to close
+
     # --- small things ---
 
     @staticmethod
@@ -354,21 +433,44 @@ class Assistant(QObject):
         self.qt.quit()
 
 
+def only_copy() -> bool:
+    """Hold a name in Windows that only one copy can have. Windows frees it even after a crash.
+
+    The installer waits for the same name to become free, so an update never leaves two copies.
+    """
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.restype = wintypes.HANDLE
+    only_copy.handle = kernel32.CreateMutexW(None, False, f"{APP_NAME}-running")
+    return ctypes.get_last_error() != 183  # 183: the name is taken
+
+
 def main() -> int:
     if "--self-check" in sys.argv:
         return self_check()
+    if "--update-now" in sys.argv:
+        return update_now()
     logging.basicConfig(filename=folder() / "errors.log", level=logging.WARNING, encoding="utf-8",
                         format="%(asctime)s %(name)s %(message)s")
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_NAME)
     qt = QApplication(sys.argv)
     qt.setApplicationName(APP_NAME)
     qt.setQuitOnLastWindowClosed(False)
-    lock = QLockFile(str(folder() / "running.lock"))
-    if not lock.tryLock(100):
-        QMessageBox.information(None, APP_NAME, f"{APP_NAME} is already running. Press Ctrl + Alt + Space.")
+    if not only_copy():
+        if "--tray" not in sys.argv:
+            QMessageBox.information(None, APP_NAME, f"{APP_NAME} is already running. Press Ctrl + Alt + Space.")
         return 0
     qt.assistant = Assistant(qt, quiet_start="--tray" in sys.argv)
     return qt.exec()
+
+
+def update_now() -> int:
+    """Look for an update and install it without a window. The tests use this on the built app."""
+    release = updates.newest()
+    text = f"{APP_NAME} {VERSION}: " + (f"updating to {release.version}" if release else "nothing newer")
+    (folder() / "update.txt").write_text(text, "utf-8")
+    if release:
+        updates.install(updates.fetch(release))
+    return 0
 
 
 def self_check() -> int:

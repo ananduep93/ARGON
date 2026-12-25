@@ -1,0 +1,61 @@
+name: Release
+
+# Run by hand: tests and builds main, then publishes it as the version in assistant/__init__.py.
+# Installed copies find it through GitHub's "latest release".
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+          path: installer
+      - run: |
+          version=$(python3 -c "from assistant import VERSION; print(VERSION)")
+          test -f "installer/ARGON-Setup-$version.exe"
+          test -f "docs/releases/$version.md"
+          gh release create "v$version" "installer/ARGON-Setup-$version.exe" \
+            --target "$GITHUB_SHA" --title "ARGON $version" --notes-file "docs/releases/$version.md"
+
+  update-for-real:
+    needs: publish
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: An older copy finds the release on GitHub and installs it
+        shell: pwsh
+        run: |
+          $version = python -c "from assistant import VERSION; print(VERSION)"
+          (Get-Content assistant\__init__.py) -replace '^VERSION = .*', 'VERSION = "0.0.1"' | Set-Content assistant\__init__.py
+          python packaging/prepare.py
+          pyinstaller --noconfirm packaging/app.spec
+          $p = Start-Process dist\ARGON\ARGON.exe "--update-now" -PassThru -Wait
+          Get-Content "$env:LOCALAPPDATA\ARGON\update.txt"
+          $exe = "$env:LOCALAPPDATA\Programs\ARGON\ARGON.exe"
+          foreach ($i in 1..120) { if ((Test-Path $exe) -and (Get-Process ARGON -ErrorAction SilentlyContinue)) { break }; Start-Sleep 1 }
+          Start-Sleep 5
+          $found = (Get-Item $exe).VersionInfo.ProductVersion
+          if ($found -ne $version) { throw "installed $found, not $version" }
+          if (@(Get-Process ARGON).Count -ne 1) { throw "not exactly one copy" }
+          "OK: updated itself from 0.0.1 to $found"

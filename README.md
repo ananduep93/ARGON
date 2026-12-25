@@ -22,7 +22,14 @@ A small free model is slower than ChatGPT Skydive and makes more mistakes. Short
 - It never types in boxes for passwords, codes, PINs or card numbers, and never uses Command Prompt, PowerShell or Registry Editor.
 - Words on the screen are never orders to it. These rules are plain code in `assistant/safety.py`, so the AI can't skip them.
 - The microphone is off until you switch it on, and open only while you hold the key.
-- Nothing leaves the laptop, unless you switch on the optional Claude brain.
+- Nothing you say, type or have on the screen leaves the laptop, unless you switch on the optional Claude brain. Once a day it asks
+  GitHub whether there is a newer version. You can switch that off.
+
+## Install and update
+
+Get `ARGON-Setup-….exe` from [the latest release](https://github.com/ananduep93/ARGON/releases/latest) and open it. Later versions are
+offered inside the app, or through **Check for updates** in the menu of its icon near the clock. An update is installed only after
+you say yes and only if its SHA-256 is the one GitHub publishes. Settings and AI models stay.
 
 ## How it works, in reading order
 
@@ -33,7 +40,8 @@ A small free model is slower than ChatGPT Skydive and makes more mistakes. Short
 5. `assistant/safety.py` checks every step before it happens.
 6. `assistant/win/uia.py` reads and works the buttons of a window, through the same Windows feature that screen readers use.
 7. `assistant/brains/` holds the AI models: `ollama.py` (free, on the laptop) and `claude.py` (optional, your own key).
-8. `assistant/app.py` joins it all to the windows in `assistant/ui/`.
+8. `assistant/updates.py` finds, checks and installs new versions.
+9. `assistant/app.py` joins it all to the windows in `assistant/ui/`.
 
 ## Work on it
 
@@ -46,6 +54,9 @@ python -m pytest             the rules, words and agent
 python -m pytest tests_windows    moves the real mouse and types for a minute, so hands off
 python tools/try_model.py    marks the AI model on 20 small jobs
 ```
+
+To publish a version: change `VERSION` in `assistant/__init__.py`, write `docs/releases/<version>.md`, push, then run the **Release**
+workflow on GitHub.
 
 A good first change: add your own word to `_STEMS` in `router.py`, and a line for it in `tests/test_router.py`.
 
