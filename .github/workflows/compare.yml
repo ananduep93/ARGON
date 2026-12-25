@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       speech:
-        description: Speech models (int8 fp32 whisper omni), or empty
+        description: Speech models (int8 fp32 whisper omni), or none
         default: "int8 fp32 omni whisper"
       brains:
         description: Ollama models as a JSON list, or []
@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   speech:
-    if: inputs.speech != ''
+    if: inputs.speech != 'none'
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
