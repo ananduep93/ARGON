@@ -14,6 +14,7 @@ C = Command
     ("search youtube for sql joins", [C("search", "sql joins", "youtube")]),
     ("play malare on youtube", [C("search", "malare", "youtube")]),
     ("set volume to 40%", [C("volume", "40")]),
+    ("Set volume to forty.", [C("volume", "40")]),
     ("turn the volume down", [C("volume", "down")]),
     ("mute", [C("mute")]),
     ("pause the music", [C("media", "play")]),
@@ -46,6 +47,7 @@ C = Command
     ("യൂട്യൂബിൽ മലരേ സെർച്ച് ചെയ്യൂ", [C("search", "മലരേ", "youtube")]),
     ("സ്ക്രീൻഷോട്ട് എടുക്കൂ", [C("screenshot")]),
     ("അടുത്ത പാട്ട്", [C("media", "next")]),
+    ("സ്ക്രീൻ ഷോട്ട് എടുക്കൂ", [C("screenshot")]),
 ])
 def test_known_commands(said, wanted):
     assert parse(said) == wanted

@@ -107,9 +107,16 @@ _JOIN = re.compile(r"\s*(?:,|\band then\b|\bthen\b|\band\b|\bennittu\b|\bennitt\
 _HAVING_OPENED = re.compile(r"(?<=\S)\s+(?:th?ura?nn?(?:u|ittu|itt)|തുറന്നിട്ട്|തുറന്ന്)\s+(?=\S)", re.IGNORECASE)
 
 
+_NUMBERS = {w: str(n) for n, w in ((0, "zero"), (10, "ten"), (20, "twenty"), (30, "thirty"), (40, "forty"), (50, "fifty"),
+                                  (60, "sixty"), (70, "seventy"), (80, "eighty"), (90, "ninety"), (100, "hundred"))}
+
+
 def parse(text: str) -> list[Command] | None:
     """The known commands in a sentence, or None if any part of it needs the AI."""
     text = text.strip().strip(".?!").strip()
+    text = re.sub(r"(?i)\bscreen shot\b", "screenshot", text).replace("സ്ക്രീൻ ഷോട്ട", "സ്ക്രീൻഷോട്ട")
+    if re.search(r"(?i)\b(volume|sound)\b", text):  # speech writes "volume to forty"
+        text = re.sub(r"(?i)\b(?:one )?(" + "|".join(_NUMBERS) + r")\b", lambda m: _NUMBERS[m[1].lower()], text)
     if not text:
         return None
     split = _HAVING_OPENED.sub(" open, ", text)  # "chrome thurannu infinitykit edukku"
