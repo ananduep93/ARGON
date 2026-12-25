@@ -87,7 +87,7 @@ def until(check, seconds=5):
     return False
 
 
-def test_moves_windows(say, chat):
+def test_moves_windows(say, laptop, chat):
     here = chat.window
     assert say("ഇത് മിനിമൈസ് ചെയ്യ്").ok
     assert until(lambda: windows.is_minimized(here))
@@ -102,7 +102,7 @@ def test_moves_windows(say, chat):
     assert until(lambda: windows.in_use() == here)
     assert say("close practice chat").ok
     assert not windows.exists(here)
-    assert "isn't open" in say("close practice chat").message
+    assert not Instant(laptop.hands, {}).can_do(parse("close practice chat"))  # nothing is called that any more
 
 
 def test_open_notepad_and_type(say, laptop):

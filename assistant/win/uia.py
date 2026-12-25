@@ -28,6 +28,21 @@ MOST = 400
 BROWSERS = {"chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe", "arc.exe"}
 
 
+def _each(found):
+    """The controls that were found. A page that is still loading can take some of them away again."""
+    try:
+        many = min(found.Length, MOST)
+    except comtypes.COMError:
+        return
+    for i in range(many):
+        try:
+            item = found.GetElement(i)
+            item.GetCachedPropertyValue(RECT)
+        except comtypes.COMError:
+            continue
+        yield item
+
+
 class Reader:
     """Make and use one of these on a single thread, as Windows asks."""
 
@@ -65,8 +80,7 @@ class Reader:
             found = self.api.ElementFromHandle(hwnd).FindAllBuildCache(UIA.TreeScope_Descendants, self._wanted, self._cache)
         except comtypes.COMError:
             return  # the window closed while we were looking
-        for i in range(min(found.Length, MOST)):
-            item = found.GetElement(i)
+        for item in _each(found):
             get = item.GetCachedPropertyValue
             kind, name = get(TYPE), (get(NAME) or "").strip()
             left, top, width, height = get(RECT) or (0, 0, 0, 0)
@@ -111,6 +125,10 @@ class Reader:
         if not item:
             return None
         get = item.GetCachedPropertyValue
+        try:
+            get(TYPE)
+        except comtypes.COMError:
+            return None
         kind, password, value = get(TYPE), bool(get(PASSWORD)), get(VALUE) or ""
         can_type = kind in WRITABLE and get(READONLY) is False or kind == 50004 and get(READONLY) is not True
         if kind == DOCUMENT:  # a page in Word or Notepad, but not a web page, where letters are the site's shortcuts
@@ -129,8 +147,7 @@ class Reader:
         except comtypes.COMError:
             return []
         made = []
-        for i in range(min(found.Length, MOST)):
-            item = found.GetElement(i)
+        for item in _each(found):
             left, top, width, height = item.GetCachedPropertyValue(RECT) or (0, 0, 0, 0)
             made.append(Element(0, "image", (item.GetCachedPropertyValue(NAME) or "").strip(), "",
                                 (int(left), int(top), int(left + width), int(top + height)), handle=item))
