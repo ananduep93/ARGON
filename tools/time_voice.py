@@ -2,7 +2,7 @@
 
 Computer voices play into the place of the microphone, at the speed of real speech. Everything after that is the app as it
 is: hearing the end of the sentence, both hearing models, the command and the window it works on.
-Only this test needs: pip install piper-tts scipy
+It writes the settings of the app anew, so run it on a test machine only. It needs: pip install piper-tts scipy
 """
 
 import ctypes
@@ -17,7 +17,6 @@ from pathlib import Path
 import numpy as np
 
 sys.coinit_flags = 0
-os.environ["LOCALAPPDATA"] = tempfile.mkdtemp()
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
