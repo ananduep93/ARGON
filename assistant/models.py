@@ -65,9 +65,16 @@ class BrainModel:
     maker: str
     licence: str
     size: int
+    note: str
+    hears: bool = False  # it can listen to a recording, too
 
 
-BRAINS = {"qwen3.5:4b": BrainModel("Qwen3.5 4B", "Alibaba's Qwen team", "Apache 2.0", 3_300_000_000)}
+# Best first: the app uses the first one that is on the laptop. Marks are from tools/try_model.py.
+BRAINS = {
+    "gemma4:e4b": BrainModel("Gemma 4 E4B", "Google", "Apache 2.0", 6_600_000_000,
+                             "Made the fewest mistakes in my tests, and understands long spoken Malayalam better.", True),
+    "qwen3.5:4b": BrainModel("Qwen3.5 4B", "Alibaba's Qwen team", "Apache 2.0", 3_300_000_000, "Half the size, and wrong more often."),
+}
 
 
 class DownloadError(RuntimeError):

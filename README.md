@@ -22,8 +22,11 @@ A small free model is slower than ChatGPT Skydive and makes more mistakes. Short
 - It never types in boxes for passwords, codes, PINs or card numbers, and never uses Command Prompt, PowerShell or Registry Editor.
 - Words on the screen are never orders to it. These rules are plain code in `assistant/safety.py`, so the AI can't skip them.
 - The microphone is off until you switch it on, and open only while you hold the key.
-- Nothing you say, type or have on the screen leaves the laptop, unless you switch on the optional Claude brain. Once a day it asks
-  GitHub whether there is a newer version. You can switch that off.
+- Nothing you say, type or have on the screen leaves the laptop, unless you choose an AI on the internet in Settings. Once a day it
+  asks GitHub whether there is a newer version. You can switch that off.
+- With an AI on the internet, a blue line shows while it is used. Windows with a box for a password, code or card, bank and payment
+  pages and private browser windows are never sent; the model on the laptop does those steps. Your keys stay in Windows Credential
+  Manager.
 
 ## Install and update
 
@@ -39,9 +42,12 @@ you say yes and only if its SHA-256 is the one GitHub publishes. Settings and AI
 4. `assistant/agent.py` does everything else in a loop: look at the window, ask the model for one step, check it, do it, look again.
 5. `assistant/safety.py` checks every step before it happens.
 6. `assistant/win/uia.py` reads and works the buttons of a window, through the same Windows feature that screen readers use.
-7. `assistant/brains/` holds the AI models: `ollama.py` (free, on the laptop) and `claude.py` (optional, your own key).
-8. `assistant/updates.py` finds, checks and installs new versions.
-9. `assistant/app.py` joins it all to the windows in `assistant/ui/`.
+7. `assistant/speech.py` turns your voice into words, and `assistant/hearing.py` holds the sound against every command that would work on
+   this laptop. A clear fit runs, a few possible ones become buttons. Longer sentences are heard again by the Gemma model, if it is here.
+8. `assistant/brains/` holds the AI models: `ollama.py` (free, on the laptop), `cloud.py` (Gemini, and Qwen on Groq, free with
+   your own key) and `claude.py` (paid, your own key).
+9. `assistant/updates.py` finds, checks and installs new versions.
+10. `assistant/app.py` joins it all to the windows in `assistant/ui/`.
 
 ## Work on it
 
@@ -52,11 +58,13 @@ pip install -r requirements.txt -r requirements-dev.txt
 python -m assistant          start it
 python -m pytest             the rules, words and agent
 python -m pytest tests_windows    moves the real mouse and types for a minute, so hands off
-python tools/try_model.py    marks the AI model on 20 small jobs
+python tools/try_model.py    marks the AI model on 28 small jobs
 ```
 
 To publish a version: change `VERSION` in `assistant/__init__.py`, write `docs/releases/<version>.md`, push, then run the **Release**
 workflow on GitHub.
+
+To measure the voice and AI models, run **Try the AI models** or **Compare speech and AI models** on GitHub and read their logs.
 
 A good first change: add your own word to `_STEMS` in `router.py`, and a line for it in `tests/test_router.py`.
 
@@ -64,7 +72,8 @@ A good first change: add your own word to `_STEMS` in `router.py`, and a line fo
 
 | For | Model | Size | Licence |
 |---|---|---|---|
-| Multi-step tasks | Qwen3.5 4B, by Alibaba's Qwen team, run by Ollama | 3.3 GB | Apache 2.0 |
+| Multi-step tasks, fewest mistakes | Gemma 4 E4B, by Google, run by Ollama | 6.6 GB | Apache 2.0 |
+| Multi-step tasks, smaller | Qwen3.5 4B, by Alibaba's Qwen team, run by Ollama | 3.3 GB | Apache 2.0 |
 | English voice | Parakeet TDT 0.6B v2, by NVIDIA, ONNX version by istupakov | 661 MB | CC BY 4.0 |
 | Malayalam voice | IndicConformer, by AI4Bharat, ONNX version by OpenVoiceOS | 138 MB | MIT |
 

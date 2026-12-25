@@ -10,6 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import BrainError
+from .listening import HEARD, LISTENING, as_wav, read_heard, text64
 
 ADDRESS = "http://127.0.0.1:11434"
 
@@ -31,9 +32,25 @@ class Ollama:
             "think": False,
             "stream": False,
             "keep_alive": f"{self.keep_minutes}m",  # then the GPU memory is free again, for games
-            "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 400},
+            "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 800},
         }, timeout=300)
         return reply.get("message", {}).get("content", "")
+
+    def listen(self, sound, rate: int, names: list[str]) -> dict | None:
+        """What was said in a recording, for a model with ears. None when it has none or gives no usable answer."""
+        try:
+            reply = self._post("/v1/chat/completions", {
+                "model": self.model, "temperature": 0, "max_tokens": 600, "reasoning_effort": "none",
+                "response_format": {"type": "json_schema", "json_schema": {"name": "heard", "schema": HEARD}},
+                "messages": [
+                    {"role": "system", "content": LISTENING + "\nWrite every word in Malayalam letters."},
+                    {"role": "user", "content": [
+                        {"type": "input_audio", "input_audio": {"data": text64(as_wav(sound, rate)), "format": "wav"}},
+                        {"type": "text", "text": "Names on this laptop: " + ", ".join(names[:45])}]}],
+            }, timeout=120)
+            return read_heard(reply["choices"][0]["message"]["content"])
+        except (BrainError, KeyError, IndexError, TypeError):
+            return None
 
     def is_running(self) -> bool:
         try:
@@ -43,11 +60,7 @@ class Ollama:
             return False
 
     def has_model(self) -> bool:
-        try:
-            with urllib.request.urlopen(self.address + "/api/tags", timeout=5) as reply:
-                return any(m.get("name") == self.model for m in json.load(reply).get("models", []))
-        except (OSError, ValueError):
-            return False
+        return self.model in on_this_laptop(self.address)
 
     def download(self, progress: Callable[[int, int], None], cancelled: Callable[[], bool] = lambda: False) -> None:
         """Get the model. Ollama checks the files itself, and picks up a broken download where it left off."""
@@ -82,6 +95,21 @@ class Ollama:
             raise BrainError("The AI model took too long to answer, so I stopped.") from error
         except OSError as error:
             raise BrainError("Ollama isn't running, so multi-step tasks can't work. Open Settings to start it.") from error
+
+
+def on_this_laptop(address: str = ADDRESS) -> set[str]:
+    """The names of the models Ollama already has."""
+    try:
+        with urllib.request.urlopen(address + "/api/tags", timeout=5) as reply:
+            return {str(m.get("name")) for m in json.load(reply).get("models", [])}
+    except (OSError, ValueError):
+        return set()
+
+
+def best(wanted: list[str], address: str = ADDRESS) -> Ollama:
+    """The first of these models that is on the laptop, or the first one when none is."""
+    have = on_this_laptop(address)
+    return Ollama(next((name for name in wanted if name in have), wanted[0]), address=address)
 
 
 def installed_program() -> Path | None:

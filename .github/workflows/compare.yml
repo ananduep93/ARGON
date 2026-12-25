@@ -4,18 +4,21 @@ on:
   workflow_dispatch:
     inputs:
       speech:
-        description: Speech models (int8 fp32 whisper omni), or empty
+        description: Speech models (int8 fp32 whisper omni), or none
         default: "int8 fp32 omni whisper"
       brains:
         description: Ollama models as a JSON list, or []
         default: '["qwen3.5:9b"]'
+      ears:
+        description: An Ollama model that should listen, or empty
+        default: ""
 
 permissions:
   contents: read
 
 jobs:
   speech:
-    if: inputs.speech != ''
+    if: inputs.speech != 'none'
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
@@ -57,3 +60,24 @@ jobs:
           sleep 5
           docker exec ollama ollama pull "${{ matrix.model }}"
       - run: python tools/try_model.py "${{ matrix.model }}"
+
+  ears:
+    if: inputs.ears != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+      - run: pip install piper-tts huggingface_hub transformers scipy torch --extra-index-url https://download.pytorch.org/whl/cpu
+      - run: python tools/compare_speech.py clips --make
+      - name: Start Ollama with the model
+        env:
+          MODEL: ${{ inputs.ears }}
+        run: |
+          docker run -d --name ollama -p 11434:11434 ollama/ollama
+          sleep 5
+          docker exec ollama ollama pull "$MODEL"
+          python tools/try_ears.py clips "$MODEL"

@@ -8,6 +8,7 @@ says so before it can be switched on.
 import base64
 
 from . import BrainError
+from .cloud import CloudAway
 
 
 class Claude:
@@ -17,6 +18,15 @@ class Claude:
         self.name, self.model = "Claude", model
         self._anthropic = anthropic
         self._client = anthropic.Anthropic(api_key=api_key, timeout=90)
+
+    def check(self) -> str:
+        try:
+            self._client.models.retrieve(self.model)
+        except self._anthropic.AuthenticationError as error:
+            raise BrainError("Claude didn't accept this key.") from error
+        except self._anthropic.APIError as error:
+            raise BrainError("I couldn't check the key with Claude right now.") from error
+        return "Works."
 
     def answer(self, system: str, message: str, schema: dict, picture: bytes | None = None) -> str:
         content: list[dict] = [{"type": "text", "text": message}]
@@ -34,11 +44,11 @@ class Claude:
         except api.AuthenticationError as error:
             raise BrainError("Claude didn't accept the API key. Check it in Settings.") from error
         except api.RateLimitError as error:
-            raise BrainError("Claude's limit for your key is reached for now. Try again in a minute.") from error
+            raise CloudAway("Claude's limit for your key is reached for now.") from error
         except api.APIStatusError as error:
             raise BrainError(f"Claude had a problem: {error.message}") from error
         except api.APIConnectionError as error:
-            raise BrainError("I can't reach Claude. Check the internet.") from error
+            raise CloudAway("I can't reach Claude right now.") from error
         if reply.stop_reason == "refusal":
             raise BrainError("Claude declined this task.")
         if reply.stop_reason != "end_turn":

@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from assistant.actions import SCHEMA, Action, BadAnswer  # noqa: E402
-from assistant.agent import RULES, Agent  # noqa: E402
+from assistant.agent import RULES, Agent, Talk, spoken_note  # noqa: E402
 from assistant.brains.ollama import Ollama  # noqa: E402
 from assistant.screen import Element, Screen  # noqa: E402
 
@@ -78,6 +78,39 @@ JOBS = [
     ("യൂട്യൂബിൽ എസ്ക്യുഎൽ ജോയിൻസ് വീഡിയോ കാണിക്കൂ", ["Open youtube.com: ok"], YOUTUBE, [("type", 4, None)]),
 ]
 
+# What the Malayalam speech model really wrote for spoken requests (see compare_speech.py), and the right first step.
+APPS = ["InfinityKit", "YouTube", "Calculator", "Google Chrome", "Microsoft Edge", "Notepad", "Paint", "Settings", "Spotify", "Steam",
+        "Visual Studio Code", "WhatsApp"]
+SPOKEN = [
+    ("വാട്സാപ്പില ആരുന്നിലും ഞാൻ ലേറ്റ് ആകുംന്ന് മെസേജ് അയക്ക്", [], DESKTOP, [("open_app", None, "whatsapp")]),
+    ("വാട്സാപ്പില ആരുന്നിലും ഞാൻ ലേറ്റ് ആകുംന്ന് മെസേജ് അയക്ക്", ["Open WhatsApp: ok"], chat(), [("click", 3, None), ("ask", None, None)]),
+    ("നോറ്റപ്പാട് തുറന്ന് ഹലോ എന്ന് ടയപ്പ് ചെയ്", [], DESKTOP, [("open_app", None, "notepad")]),
+    ("ബോട്ട് പാർഡ് തുറന്ന് ഹലോ എന്ന് ടൈപ്പ് ചെയ്യ", ["Open Notepad: ok"], NOTEPAD, [("type", 3, "hello|ഹലോ")]),
+    ("യൂട്യൂബിലെസ് ക്യൂവൽ ജോയിൻസ് സർച്ച് ചെയ്യ", [], DESKTOP, [("open_site", None, "youtube"), ("open_app", None, "youtube")]),
+    ("യൂട്യൂബിലെസ് ക്യൂവൽ ജോയിൻസ് സർച്ച് ചെയ്യ", ["Open youtube.com: ok"], YOUTUBE, [("type", 4, "sql|എസ്")]),
+    ("ബൂ ഡൂത്ത് ഓൺ ആക്ക്", [], DESKTOP, [("open_app", None, "settings")]),
+    ("ക്രോം തുറന്ന് ഇൻപിനിട്ട കിട്ട് എടുക്ക്", ["Open Google Chrome: ok"], browser("New Tab"),
+     [("open_site", None, "infinitykit"), ("open_app", None, "infinitykit"), ("type", 3, "infinitykit")]),
+]
+
+# (what the owner said, steps done, the window now, is it finished?)
+CHECKS = [
+    ("Message Arun that I am late", ['Click "Arun K" in "WhatsApp": ok'], chat(title="Arun K - WhatsApp"), False),
+    ("Message Arun that I am late", ['Click "Arun K" in "WhatsApp": ok', 'Type "I am late" in "Type a message": ok'],
+     chat("I am late", "Arun K - WhatsApp"), False),
+    ("Message Arun that I am late", ['Type "I am late" in "Type a message": ok', 'Click "Send" in "Arun K - WhatsApp": ok'],
+     chat("", "Arun K - WhatsApp", ("I am late, 10:42 PM, sent",)), True),
+    ("Find a video about sql joins on youtube and play the first one",
+     ['Type "sql joins" in "Search": ok', 'Press Enter in "YouTube": ok'], RESULTS, False),
+    ("Find a video about sql joins on youtube and play the first one",
+     ['Press Enter in "YouTube": ok', 'Click "SQL Joins Explained, 12 minutes" in "sql joins - YouTube": ok'],
+     browser("SQL Joins Explained - YouTube", ("button", "Pause"), ("button", "Mute")), True),
+    ("notepad thurannu hello ennu type cheyyu", ["Open notepad: ok"], NOTEPAD, False),
+    ("notepad thurannu hello ennu type cheyyu", ["Open notepad: ok", 'Type "hello" in "Text editor": ok'],
+     Screen("*hello - Notepad", "Notepad.exe", [Element(1, "document", "Text editor", "hello", can_type=True)]), True),
+    ("Whatsappil arunu njan late aakum ennu message ayakku", ["Open WhatsApp: ok"], chat(), False),
+]
+
 
 def right(action, wanted):
     kind, target, text = wanted
@@ -86,11 +119,12 @@ def right(action, wanted):
 
 
 def main():
-    brain = Ollama(sys.argv[1] if len(sys.argv) > 1 else "qwen3.5:4b")
-    good, times = 0, []
-    for request, steps, screen, wanted in JOBS:
-        started = time.monotonic()
-        raw = brain.answer(RULES, Agent(brain, None, None)._message(request, steps, screen), SCHEMA)
+    brain = Ollama(sys.argv[1] if len(sys.argv) > 1 else "qwen3.5:4b", keep_minutes=30)
+    good, times = {"typed": 0, "spoken": 0}, []
+    for kind, (request, steps, screen, wanted) in [("typed", j) for j in JOBS] + [("spoken", j) for j in SPOKEN]:
+        started, agent = time.monotonic(), Agent(brain, None, None)
+        agent._note = "\n" + spoken_note(request, APPS) if kind == "spoken" else ""
+        raw = brain.answer(RULES, agent._message(request, steps, screen), SCHEMA)
         times.append(time.monotonic() - started)
         try:
             action = Action.from_json(raw)
@@ -98,9 +132,17 @@ def main():
             shown = json.dumps([action.kind, action.target, action.text], ensure_ascii=False)
         except BadAnswer as error:
             ok, shown = False, f"{error}: {raw[:120]}"
-        good += ok
+        good[kind] += ok
         print("PASS" if ok else "MISS", f"{times[-1]:5.1f}s", request, "->", shown, flush=True)
-    print(f"\n{good} of {len(JOBS)} right, middle time {sorted(times)[len(times) // 2]:.1f}s")
+    good["checks"] = 0
+    for request, steps, screen, finished in CHECKS:
+        missing = Agent(brain, None, Talk())._unfinished(request, steps, screen)
+        ok = (missing == "") == finished
+        good["checks"] += ok
+        print("PASS" if ok else "MISS", "finished?", request, steps[-1], "->", missing or "finished", flush=True)
+    print(f"\n{good['checks']} of {len(CHECKS)} checks, {good['typed']} of {len(JOBS)} typed and "
+          f"{good['spoken']} of {len(SPOKEN)} spoken right, "
+          f"middle time {sorted(times)[len(times) // 2]:.1f}s")
 
 
 if __name__ == "__main__":

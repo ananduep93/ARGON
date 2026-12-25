@@ -20,3 +20,16 @@ def test_a_quiet_microphone_is_made_louder_and_gets_quiet_ends():
 
 def test_a_loud_one_is_not_clipped():
     assert np.abs(prepare(tone(1.0))).max() < 0.5
+
+
+def test_english_that_is_exactly_a_command_is_done_and_the_rest_is_offered(monkeypatch):
+    from assistant.hearing import english
+    from assistant.speech import Listener
+    ear, book = Listener(), english(["Google Chrome"], ["YouTube"], ["Google Chrome"])
+    said = {"sound": "Take a screenshot."}
+    monkeypatch.setattr(ear, "words", lambda sound, language: said["sound"])
+    heard = ear.hear(None, "en", book)
+    assert heard.sure and heard.text == "take a screenshot"
+    said["sound"] = "Holbencroom"
+    heard = ear.hear(None, "en", book)
+    assert not heard.sure and heard.choices == ["open Chrome"]

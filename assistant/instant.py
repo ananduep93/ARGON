@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Protocol
 from urllib.parse import quote_plus
 
+from .hearing import english as spoken_english
+from .hearing import sentences as spoken
 from .router import Command
 from .safety import OFF_LIMITS_NAMES
 from .words import best_match, closeness, key
@@ -74,6 +76,7 @@ class Target:
 class Instant:
     def __init__(self, hands: Hands, my_sites: dict[str, str]):
         self.hands, self.my_sites = hands, my_sites
+        self._sentences: tuple = ((), {})
 
     def run(self, commands: list[Command]) -> Outcome | None:
         """Do them in order. None means one of them is beyond us, so nothing was done."""
@@ -108,6 +111,16 @@ class Instant:
         if site := best_match(real or name, list(SITES)):
             return Target(site, address=SITES[site])
         return None
+
+    def sentences(self, language: str) -> dict[str, str]:
+        """Every spoken command that would work on this laptop. The same object comes back until the apps change."""
+        apps = sorted(a for a in self.hands.apps if not OFF_LIMITS_NAMES.search(a) and len(a) < 40)
+        now = (language, tuple(apps), tuple(self.my_sites))
+        if now != self._sentences[0]:
+            browsers = [b for b in BROWSERS if b in self.hands.apps]
+            make = spoken if language == "ml" else spoken_english
+            self._sentences = (now, make(apps, [*self.my_sites, *SITES], browsers))
+        return self._sentences[1]
 
     def _plan(self, c: Command) -> Callable[[str], Outcome] | None:
         h = self.hands
