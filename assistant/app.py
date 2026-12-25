@@ -9,6 +9,7 @@ import logging
 import queue
 import sys
 import threading
+import time
 from ctypes import wintypes
 
 from PySide6.QtCore import QAbstractNativeEventFilter, QObject, QTimer, Signal
@@ -18,7 +19,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 from . import APP_NAME, VERSION, models, updates
 from .agent import Agent, Talk, spoken_note
 from .brains import BrainError, ollama
-from .brains.cloud import PROVIDERS, Careful, Gemini, OpenRouter
+from .brains.cloud import PROVIDERS, Careful, Gemini, Groq
 from .instant import Instant
 from .router import parse
 from .settings import Settings, api_key, folder, set_api_key
@@ -325,12 +326,21 @@ class Assistant(QObject):
             self.news.working.emit(line)
         return Careful(brain, here, tell)
 
-    @staticmethod
-    def _cloud_brain(code: str, key: str):
+    def _cloud_brain(self, code: str, key: str):
         if code == "claude":
             from .brains.claude import Claude
             return Claude(key), "Anthropic"
-        return {"gemini": Gemini, "openrouter": OpenRouter}[code](key), PROVIDERS[code].company
+        if code == "groq":
+            return Groq(key, pause=self._pause), PROVIDERS[code].company
+        return Gemini(key), PROVIDERS[code].company
+
+    def _pause(self, seconds: float) -> None:
+        """Wait for the free limit's next minute. Esc still stops the task."""
+        self.news.working.emit("Waiting for the free limit's next minute")
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            self.stopper.checkpoint()
+            time.sleep(0.1)
 
     def _laptop(self) -> WindowsLaptop:
         if not hasattr(self, "_real_laptop"):

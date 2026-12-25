@@ -210,9 +210,7 @@ class SettingsWindow(QWidget):
         self.body.addWidget(self.on_laptop)
         self.services: dict[str, Service] = {}
         for code, p in PROVIDERS.items():
-            kept = "Google" if code == "gemini" else "They"
-            facts = f"{p.note} {kept} may keep what is sent and use it to improve AI models."
-            self._service(code, p.title, facts, p.key_page, check_key)
+            self._service(code, p.title, p.note, p.key_page, check_key)
         self._service("claude", "Claude", "Not free: every step costs money on your own Anthropic key.", CLAUDE_PAGE, check_key)
         self.cloud_voice = QCheckBox("Let Gemini listen too, when I talk")
         self.cloud_voice.setChecked(settings.cloud_voice)

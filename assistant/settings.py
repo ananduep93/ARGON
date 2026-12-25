@@ -18,7 +18,7 @@ def folder() -> Path:
 @dataclass
 class Settings:
     set_up: bool = False
-    brain: str = "laptop"  # "laptop", "gemini", "openrouter" or "claude"
+    brain: str = "laptop"  # "laptop", "gemini", "groq" or "claude"
     cloud_voice: bool = False  # sends recordings to Google; needs the Gemini key
     laptop_model: str = "qwen3.5:4b"
     voice: bool = False  # the microphone is never opened while this is off

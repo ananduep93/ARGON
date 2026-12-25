@@ -43,7 +43,7 @@ RISKY = {
         "don't-save dont-save revert unsend block cancel-subscription wipe",
     "This may spend money.":
         "buy pay purchase order checkout check-out subscribe donate recharge upgrade renew place-order proceed-to-pay "
-        "add-money top-up transfer withdraw bid",
+        "add-money top-up transfer withdraw bid claim redeem",
     "This agrees to something or changes a setting.":
         "accept agree allow grant authorize authorise approve install enable disable turn-on turn-off log-out logout "
         "sign-out signout sign-up signup register create-account confirm yes ok okay continue proceed merge deploy "

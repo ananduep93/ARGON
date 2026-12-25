@@ -1,17 +1,17 @@
 """Free models on the internet, each with the user's own key. Off until the user switches one on.
 
     Gemini       Google's own service, free tier. It can also listen to a recording.
-    OpenRouter   runs the open Qwen model, bigger than the one that fits on the laptop.
+    Groq         runs the open Qwen model, much bigger than the one that fits on the laptop.
 
-Both are free because what is sent may be kept and used to improve AI models. Settings says
-so before either can be switched on, windows with secret boxes are never sent (see Careful),
-and when a daily limit or the internet runs out, the model on the laptop takes over.
+Settings says what each of them does with what it gets before it can be switched on. Windows
+with secret boxes are never sent (see Careful), and when a daily limit or the internet runs
+out, the model on the laptop takes over.
 """
 
 import base64
 import io
 import json
-import re
+import time
 import urllib.error
 import urllib.request
 import wave
@@ -20,17 +20,22 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .. import APP_NAME, VERSION
 from . import BrainError
 
 GOOGLE = "https://generativelanguage.googleapis.com/v1beta"
-ROUTER = "https://openrouter.ai/api/v1"
+GROQ = "https://api.groq.com/openai/v1"
 # The first of these that the user's key can use. New names can go in front.
 GEMINI_MODELS = ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash")
-QWEN = "qwen/qwen3.8-27b:free"
+QWEN = "qwen/qwen3.8-27b"
 
 
 class CloudAway(BrainError):
     """The limit is used up or the service can't be reached. The laptop's model can go on."""
+
+    def __init__(self, words: str, wait: float = 0):
+        super().__init__(words)
+        self.wait = wait  # seconds until it is worth trying again, when the service says so
 
 
 @dataclass(frozen=True)
@@ -43,10 +48,11 @@ class Provider:
 
 PROVIDERS = {
     "gemini": Provider("Google Gemini", "Google", "https://aistudio.google.com/apikey",
-                       "Free up to a daily limit that Google sets. It also understands your voice."),
-    "openrouter": Provider("Qwen in the cloud, through OpenRouter", "OpenRouter and the company that runs the model",
-                           "https://openrouter.ai/settings/keys",
-                           "Free for 50 steps a day. A task takes about 3 to 10 steps."),
+                       "Free up to a daily limit that Google sets. It can also listen to you. Google may keep what is sent and use it "
+                       "to improve its products."),
+    "groq": Provider("Qwen 27B in the cloud, on Groq", "Groq", "https://console.groq.com/keys",
+                     "Free for 100 steps a day, 2 or 3 a minute. A task takes about 3 to 10 steps. Groq says it doesn't keep what is "
+                     "sent, except for up to 30 days when it looks into errors or abuse."),
 }
 HEARD = {
     "type": "object", "additionalProperties": False, "required": ["heard", "request", "sure"],
@@ -110,38 +116,35 @@ class Gemini:
         return "".join(str(p.get("text", "")) for p in written if not p.get("thought"))
 
 
-class OpenRouter:
-    def __init__(self, key: str, model: str = QWEN, address: str = ROUTER):
-        self.name, self.model, self._key, self._address = "Qwen in the cloud", model, key, address
-
-    def left_today(self) -> int | None:
-        """How many free steps are left today, when OpenRouter says so."""
-        data = _call(f"{self._address}/key", None, self._headers(), "OpenRouter").get("data") or {}
-        left = (data.get("free_model_daily_requests") or {}).get("remaining")
-        return left if isinstance(left, int) else None
+class Groq:
+    def __init__(self, key: str, model: str = QWEN, address: str = GROQ, pause: Callable[[float], None] = time.sleep):
+        self.name, self.model, self._key, self._address, self._pause = "Qwen in the cloud", model, key, address, pause
 
     def check(self) -> str:
-        left = self.left_today()
-        return "Works." if left is None else f"Works. {left} free steps left today."
+        """Try the key. Sends nothing of the user's."""
+        found = _call(f"{self._address}/models", None, self._headers(), "Groq")
+        if self.model not in {m.get("id") for m in found.get("data", [])}:
+            raise BrainError("Your key works, but Groq no longer offers this Qwen model. Look for a newer version of this app.")
+        return "Works."
 
     def answer(self, system: str, message: str, schema: dict, picture: bytes | None = None) -> str:
         content: list[dict] = [{"type": "text", "text": message}]
         if picture:
             content.append({"type": "image_url", "image_url": {"url": "data:image/png;base64," + _text64(picture)}})
-        shape = f"\n\nAnswer with one JSON object only, in this shape:\n{json.dumps(schema)}"  # not every host enforces a schema
-        reply = _call(f"{self._address}/chat/completions", {
-            "model": self.model, "max_tokens": 6000, "temperature": 0,
-            "messages": [{"role": "system", "content": system + shape}, {"role": "user", "content": content}],
-            "response_format": {"type": "json_schema", "json_schema": {"name": "step", "strict": True, "schema": schema}},
-        }, self._headers(), "OpenRouter")
-        if isinstance(problem := reply.get("error"), dict):  # it can report a failure inside a normal answer
-            _raise(int(problem.get("code") or 500), str(problem.get("message", "")), "OpenRouter")
-        try:
-            written = str(reply["choices"][0]["message"]["content"] or "")
-        except (KeyError, IndexError, TypeError):
-            return ""
-        found = re.search(r"\{.*\}", written, re.DOTALL)  # without the ``` that some models put around it
-        return found[0] if found else ""
+        body = {"model": self.model, "max_completion_tokens": 2000, "temperature": 0, "reasoning_effort": "low",
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
+                "response_format": {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": schema}}}
+        for _ in range(3):
+            try:
+                reply = _call(f"{self._address}/chat/completions", body, self._headers(), "Groq")
+                return str(reply["choices"][0]["message"]["content"] or "")
+            except (KeyError, IndexError, TypeError):
+                return ""
+            except CloudAway as error:  # the limit for one minute is small, and waiting for the next minute is fine
+                if not 0 < error.wait <= 70:
+                    raise
+                self._pause(error.wait)
+        raise CloudAway("Groq's free limit is used up for now.")
 
     def _headers(self) -> dict:
         return {"Authorization": f"Bearer {self._key}"}
@@ -204,7 +207,8 @@ class _BadRequest(BrainError):
 
 def _call(address: str, body: dict | None, headers: dict, who: str, timeout: float = 90) -> dict:
     data = None if body is None else json.dumps(body).encode()
-    request = urllib.request.Request(address, data, {"Content-Type": "application/json", **headers})
+    request = urllib.request.Request(address, data, {
+        "Content-Type": "application/json", "User-Agent": f"{APP_NAME}/{VERSION}", **headers})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as reply:
             return json.load(reply)
@@ -214,17 +218,17 @@ def _call(address: str, body: dict | None, headers: dict, who: str, timeout: flo
             told = str(problem.get("message", "")) if isinstance(problem, dict) else str(problem)
         except (ValueError, AttributeError, OSError):
             told = ""
-        _raise(error.code, told, who)
+        _raise(error.code, told, who, error.headers.get("Retry-After") or "")
     except (OSError, ValueError) as error:
         raise CloudAway(f"I can't reach {who} right now.") from error
     raise AssertionError  # _raise always raises
 
 
-def _raise(code: int, told: str, who: str) -> None:
+def _raise(code: int, told: str, who: str, wait: str = "") -> None:
     if code in (401, 403) or (code == 400 and "api key" in told.lower()):
         raise BrainError(f"{who} didn't accept your key. Check it in Settings.")
     if code == 429:
-        raise CloudAway(f"{who}'s free limit is used up for now.")
+        raise CloudAway(f"{who}'s free limit is used up for now.", float(wait) if wait.replace(".", "", 1).isdigit() else 0)
     if code == 402:
         raise CloudAway(f"{who} wants payment for this, so I stopped using it.")
     if code == 404:

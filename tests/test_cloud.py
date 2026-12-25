@@ -10,7 +10,7 @@ from test_agent import PretendLaptop, Script, step
 from assistant.actions import SCHEMA
 from assistant.agent import Agent, Talk
 from assistant.brains import BrainError
-from assistant.brains.cloud import QWEN, Careful, CloudAway, Gemini, OpenRouter
+from assistant.brains.cloud import QWEN, Careful, CloudAway, Gemini, Groq
 from assistant.safety import is_private
 from assistant.screen import Element, Screen
 
@@ -55,19 +55,34 @@ def test_gemini_listens_with_the_names_at_hand(server):
     assert base64.b64decode(parts[0]["inlineData"]["data"])[:4] == b"RIFF" and "InfinityKit" in parts[1]["text"]
 
 
-def test_openrouter_asks_the_free_qwen_model(server):
-    server.answer(lambda *_: (200, {}, json.dumps({"choices": [{"message": {"content": f"```json\n{DONE}\n```"}}]}).encode()))
-    assert json.loads(OpenRouter("k", address=server.address).answer("rules", "task", SCHEMA, b"png")) == json.loads(DONE)
+def test_groq_asks_the_open_qwen_model(server):
+    server.answer(lambda *_: (200, {}, json.dumps({"choices": [{"message": {"content": DONE}}]}).encode()))
+    assert Groq("k", address=server.address).answer("rules", "task", SCHEMA, b"png") == DONE
     _, body, headers = server.seen[0]
-    assert body["model"] == QWEN and QWEN.endswith(":free") and headers["Authorization"] == "Bearer k"
+    assert body["model"] == QWEN and headers["Authorization"] == "Bearer k" and headers["User-Agent"].startswith("ARGON/")
+    assert body["response_format"]["json_schema"]["schema"] == SCHEMA
 
 
-def test_openrouter_shows_what_is_left_today(server):
-    server.answer(lambda *_: (200, {}, b'{"data": {"free_model_daily_requests": {"used": 12, "limit": 50, "remaining": 38}}}'))
-    assert OpenRouter("k", address=server.address).check() == "Works. 38 free steps left today."
+def test_groq_waits_for_the_next_minute_but_not_for_the_next_day(server):
+    code, _, words = error(429, "quota")
+    answers = [(code, {"Retry-After": "12.5"}, words), (200, {}, json.dumps({"choices": [{"message": {"content": DONE}}]}).encode()),
+               (code, {"Retry-After": "40000"}, words)]
+    server.answer(lambda *_: answers.pop(0))
+    waited = []
+    brain = Groq("k", address=server.address, pause=waited.append)
+    assert brain.answer("r", "t", SCHEMA) == DONE and waited == [12.5]
+    with pytest.raises(CloudAway, match="free limit is used up"):
+        brain.answer("r", "t", SCHEMA)
+    assert waited == [12.5]
 
 
-@pytest.mark.parametrize("make", [lambda a: Gemini("k", "m", a), lambda a: OpenRouter("k", address=a)])
+def test_a_model_that_is_gone_is_noticed_when_the_key_is_checked(server):
+    server.answer(lambda *_: (200, {}, json.dumps({"data": [{"id": "other"}]}).encode()))
+    with pytest.raises(BrainError, match="no longer offers"):
+        Groq("k", address=server.address).check()
+
+
+@pytest.mark.parametrize("make", [lambda a: Gemini("k", "m", a), lambda a: Groq("k", address=a)])
 def test_a_wrong_key_reads_well_and_never_repeats_the_key(server, make):
     server.answer(lambda *_: error(401, "API key not valid: k-secret"))
     with pytest.raises(BrainError, match="didn't accept your key") as caught:
@@ -82,11 +97,11 @@ def ready(*answers):
 
 
 @pytest.mark.parametrize("problem", [
-    error(429, "quota"), error(503), error(402), (200, {}, b'{"error": {"code": 429, "message": "x"}}')])
+    error(429, "quota"), error(503), error(402), error(413)])
 def test_when_the_free_limit_runs_out_the_laptop_goes_on(server, problem):
     server.answer(lambda *_: problem)
     told, laptop = [], ready(step("scroll", text="down"), DONE)
-    brain = Careful(OpenRouter("k", address=server.address), laptop, told.append)
+    brain = Careful(Groq("k", address=server.address), laptop, told.append)
     brain.answer("r", "t", SCHEMA)
     brain.answer("r", "t", SCHEMA)
     assert len(server.seen) == 1 and len(laptop.messages) == 2  # it doesn't knock again in the same task
