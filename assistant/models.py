@@ -47,7 +47,7 @@ class SpeechModel:
 SPEECH = {
     "en": SpeechModel(
         "en", "Parakeet 0.6B v2 (English)", "NVIDIA", "CC BY 4.0", "nemo-parakeet-tdt-0.6b-v2",
-        "istupakov/parakeet-tdt-0.6b-v2-onnx", "0bbb45a3365852604aef28b538a8f066f4ccaa85",
+        "istupakov/parakeet-tdt-0.6b-v2-onnx", "adf8a747f5575a5305f17542fba5c695b2adea18",
         (File("encoder-model.int8.onnx", 652184014, "3e0581fda6ab843888b51e56d7ee78b6d5bc3237ec113af1f732d1d5286aa155"),
          File("decoder_joint-model.int8.onnx", 8998286, "a449f49acd68979d418651dd2dcb737cc0f1bf0225e009e29ee326354edbf7d3"),
          File("vocab.txt", 9384), File("config.json", 97))),
