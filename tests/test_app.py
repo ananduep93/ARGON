@@ -1,0 +1,154 @@
+"""The whole app, windows included, with a pretend Windows underneath."""
+
+import ctypes
+import importlib
+import json
+import os
+import sys
+import time
+import types
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
+if sys.platform == "win32":
+    pytest.skip("the real thing is tested in tests_windows", allow_module_level=True)
+
+from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
+from test_agent import PretendLaptop, Script, step  # noqa: E402
+
+
+@pytest.fixture
+def app(monkeypatch, tmp_path):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(ctypes, "windll", MagicMock(), raising=False)
+    keys = types.SimpleNamespace(is_down=lambda k: False, mouse_at=lambda: (0, 0), last_own_move=0.0, press=lambda k: None)
+    hands = types.SimpleNamespace(apps={"Google Chrome": "c"}, load_apps=lambda: None, did=[])
+    hands.open_id = lambda app_id: hands.did.append(app_id)
+    laptop = types.ModuleType("assistant.win.laptop")
+    laptop.WindowsHands, laptop.WindowsLaptop = lambda: hands, None
+    win = types.ModuleType("assistant.win")
+    win.keys, win.apps = keys, MagicMock()
+    for name, module in {"assistant.win": win, "assistant.win.laptop": laptop, "assistant.win.keys": keys,
+                         "assistant.win.apps": win.apps}.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    sys.modules.pop("assistant.app", None)
+    module = importlib.import_module("assistant.app")  # a fresh copy that sees this pretend Windows
+    from assistant.settings import Settings
+    Settings(set_up=True).save()
+    qt = QApplication.instance() or QApplication([])
+    made = module.Assistant(qt, quiet_start=True)
+    made.hands_, made.keys_, made.laptop_ = hands, keys, PretendLaptop()
+    made.laptop_.app = "chat"
+    made._real_laptop = made.laptop_
+    yield made
+    made.stopper.stop()
+    made.jobs.put(None)
+    made.bar.hide()
+    sys.modules.pop("assistant.app", None)
+
+
+def until(check, seconds=5):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        QApplication.processEvents()
+        if check():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def press(app, text):
+    next(b for b in app.bar.findChildren(QPushButton) if b.text() == text and b.isVisible()).click()
+
+
+def test_an_instant_command_needs_no_model(app):
+    app.ask("chrome thurakku")
+    assert until(lambda: app.bar.line.text() == "Opening Google Chrome.")
+    assert app.hands_.did == ["c"] and not app.busy
+
+
+def test_a_task_without_ollama_explains_itself(app, monkeypatch):
+    monkeypatch.setattr("assistant.brains.ollama.Ollama.is_running", lambda self: False)
+    app.ask("reply to Arun that I am late")
+    assert until(lambda: "Ollama isn't running" in app.bar.line.text())
+    assert not app.busy and not app.frame.isVisible()
+
+
+@pytest.mark.parametrize(("answer", "sent"), [("Yes, do it", ["hi"]), ("No, stop here", [])])
+def test_a_task_asks_before_it_sends(app, answer, sent):
+    app._brain = lambda: Script(step("type", 2, "hi"), step("click", 3), step("done", text="Sent."))
+    app.ask("reply hi")
+    assert until(lambda: app.bar.step.isVisible())
+    assert app.bar.step.text() == 'Click "Send" in "Chats"' and '"hi"' in app.bar.why.text()
+    assert app.frame.isVisible() and app.laptop_.sent == []
+    press(app, answer)
+    assert until(lambda: not app.busy)
+    assert app.laptop_.sent == sent and not app.frame.isVisible()
+
+
+def test_escape_twice_closes_an_open_question(app):
+    app._brain = lambda: Script(step("click", 3))
+    app.ask("send it")
+    assert until(lambda: app.bar.step.isVisible())
+    app.stopper.stop()
+    assert until(lambda: not app.busy)
+    assert app.laptop_.sent == []
+
+
+def test_the_model_can_ask_something(app):
+    script = Script(step("ask", text="Which Arun?"), step("done", text="Okay."))
+    app._brain = lambda: script
+    app.ask("message Arun")
+    assert until(lambda: app.bar.answer.isVisible())
+    app.bar.answer.setText("Arun K")
+    press(app, "Answer")
+    assert until(lambda: not app.busy)
+    assert "Arun K" in script.messages[1]
+
+
+def test_a_heard_task_waits_for_enter_but_a_heard_command_runs(app):
+    app.news.heard.emit("reply to Arun that I am late")
+    assert until(lambda: app.bar.input.text() == "reply to Arun that I am late")
+    assert not app.busy
+    app.news.heard.emit("ക്രോം തുറക്കൂ")
+    assert until(lambda: app.hands_.did == ["c"])
+
+
+def test_a_crash_is_written_down_and_the_app_lives_on(app):
+    app._brain = lambda: 1 / 0
+    app.ask("reply hi")
+    assert until(lambda: "went wrong" in app.bar.line.text())
+    app.ask("open chrome")
+    assert until(lambda: app.hands_.did == ["c"])
+
+
+def test_settings_open_and_save(app, monkeypatch):
+    monkeypatch.setattr(sys.modules["assistant.app"], "api_key", lambda: None)
+    monkeypatch.setattr("assistant.brains.ollama.Ollama.is_running", lambda self: False)
+    app.open_settings()
+    window = app.window
+    window.claude.setChecked(True)
+    window.save()
+    assert window.isVisible() and "API key" in window.problem.text()
+    window.claude.setChecked(False)
+    window.voice.setChecked(True)
+    window.save()
+    assert "speech models" in window.problem.text()
+    window.voice.setChecked(False)
+    window.save()
+    assert not window.isVisible()
+    assert json.loads((Path(os.environ["LOCALAPPDATA"]) / "ARGON" / "settings.json").read_text())["set_up"] is True
+
+
+def test_a_download_reports_and_finishes(app, monkeypatch):
+    done = []
+    job = app._job(lambda: bool(done), lambda progress, cancelled: (progress(3_300_000_000, 3_300_000_000), done.append(1)))
+    from assistant.ui.settings_window import Row
+    row = Row("Model", "facts", job)
+    row.button.click()
+    assert until(lambda: row.button.text() == "Ready")
+    assert row.note.text() == "facts"

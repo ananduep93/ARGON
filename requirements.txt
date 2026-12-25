@@ -1,0 +1,10 @@
+# What the app is made of. Every version is fixed, so a build today and a build next year are the same.
+PySide6-Essentials==6.12.1   # windows and tray (LGPL-3.0)
+comtypes==1.5.1              # talks to Windows UI Automation (MIT)
+onnx-asr==0.13.0             # speech to words (MIT)
+onnxruntime==1.32.0          # runs the speech models (MIT)
+numpy==2.5.5                 # BSD-3-Clause
+sounddevice==0.5.6           # microphone (MIT)
+pillow==13.0.0               # screenshots (MIT-CMU)
+keyring==25.7.0              # Windows Credential Manager (MIT)
+anthropic==2.25.0            # only for the optional Claude brain (MIT)

@@ -1,0 +1,52 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: ruff check .
+      - name: Rules, words and agent
+        run: python -m pytest -q
+      - name: Real windows, real keys
+        run: python -m pytest -q -s tests_windows
+      - name: Build the app
+        run: |
+          python packaging/prepare.py
+          pyinstaller --noconfirm packaging/app.spec
+      - name: Does the built app start and find all its parts?
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem dist -Recurse -Filter *.exe | Where-Object { $_.Name -notlike "*Setup*" } | Select-Object -First 1
+          $p = Start-Process $exe.FullName "--self-check" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "it hung" }
+          Get-ChildItem $env:LOCALAPPDATA -Recurse -Depth 2 -Filter self-check.txt | Get-Content
+          if ($p.ExitCode -ne 0) { throw "exit code $($p.ExitCode)" }
+      - name: Make the installer
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
+          iscc packaging\installer.iss
+          Get-ChildItem dist\*.exe | Get-FileHash | Format-List
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/*Setup*.exe
+          if-no-files-found: error

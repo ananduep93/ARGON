@@ -1,0 +1,56 @@
+"""The user's choices, kept in one small file on the laptop."""
+
+import json
+import os
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+
+from . import APP_NAME
+
+
+def folder() -> Path:
+    base = os.environ.get("LOCALAPPDATA") or str(Path.home() / ".local" / "share")
+    path = Path(base) / APP_NAME
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+@dataclass
+class Settings:
+    set_up: bool = False
+    brain: str = "laptop"  # "laptop" or "claude"
+    laptop_model: str = "qwen3.5:4b"
+    voice: bool = False  # the microphone is never opened while this is off
+    voice_language: str = "en"  # "en" or "ml"
+    start_with_windows: bool = False
+    sites: dict[str, str] = field(default_factory=lambda: {"InfinityKit": "https://www.infinitykit.online"})
+
+    @classmethod
+    def load(cls, path: Path | None = None) -> "Settings":
+        path = path or folder() / "settings.json"
+        try:
+            saved = json.loads(path.read_text("utf-8"))
+            known = {f.name: type(getattr(cls(), f.name)) for f in fields(cls)}
+            return cls(**{k: v for k, v in saved.items() if k in known and isinstance(v, known[k])})
+        except (OSError, ValueError, AttributeError):
+            return cls()
+
+    def save(self, path: Path | None = None) -> None:
+        path = path or folder() / "settings.json"
+        part = path.with_suffix(".part")
+        part.write_text(json.dumps(asdict(self), ensure_ascii=False, indent=2), "utf-8")
+        part.replace(path)
+
+
+def api_key() -> str | None:
+    """The Claude key lives in Windows Credential Manager, never in a file."""
+    import keyring
+    return keyring.get_password(APP_NAME, "claude")
+
+
+def set_api_key(value: str | None) -> None:
+    import keyring
+    if value:
+        keyring.set_password(APP_NAME, "claude", value.strip())
+    elif keyring.get_password(APP_NAME, "claude"):
+        keyring.delete_password(APP_NAME, "claude")

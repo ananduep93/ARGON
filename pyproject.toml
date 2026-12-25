@@ -1,0 +1,15 @@
+[project]
+name = "laptop-assistant"
+version = "0.1.0"
+description = "A free assistant for a Windows laptop: say it or type it, and it does it"
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 136
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I", "UP"]
+ignore = ["B007", "B023"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

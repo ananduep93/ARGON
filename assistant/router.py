@@ -1,0 +1,233 @@
+"""Decides, with no AI at all, whether a sentence is a command we already know.
+
+parse("open chrome and go to youtube")  -> [Command("open", "chrome"), Command("open", "youtube")]
+parse("reply to Arun that I am late")   -> None, so the AI model gets it
+
+Nothing here touches the computer. That makes it quick and easy to test.
+"""
+
+import re
+from dataclasses import dataclass
+
+from .words import has_malayalam, key, romanise
+
+
+@dataclass(frozen=True)
+class Command:
+    kind: str
+    value: str = ""
+    place: str = ""  # for a search: where to search
+
+
+# Places that can be searched straight from a web address.
+SEARCHABLE = {
+    "google": ["gugil", "googil", "web", "internet"],
+    "youtube": ["yutyub", "yutub", "yt"],
+    "github": ["githab"],
+    "amazon": ["aamason", "amason"],
+    "flipkart": ["flipkarttu", "flipcart"],
+    "wikipedia": ["vikkipeediya", "wiki"],
+    "maps": ["google maps", "maap"],
+    "spotify": ["spottifai"],
+}
+
+# How a Malayalam or Manglish word starts, and what it means here. "thurak" covers
+# thurakku, thurakkoo, thurakkamo... They are written the way people type them;
+# key() turns them into sounds.
+_STEMS = {key(stem): meaning for meaning, stems in {
+    "open": "thurak thuran open",
+    "take": "eduk eduth",
+    "search": "search serch thiray thappu thappi",
+    "find": "kandupid kandpid",
+    "up": "koottu kootti koott",
+    "down": "kurak kuray kurach",
+    "pause": "nirth niruth",
+    "play": "play vekk vach vechu kelp",
+    "volume": "volume volyam shabd sabd sound saund",
+    "song": "paatt music myoosik song",
+    "next": "adutha adth",
+    "time": "samay mani",
+    "do": "chey cheyth aakk aakku",
+    "screenshot": "screenshot skreenshot",
+}.items() for stem in stems.split()}
+_EXACT = {key(word): meaning for meaning, words in {
+    "folder": "folder foldar foldur",
+    "file": "file fayal phayal",
+    "time": "time taim",
+    "do": "do",
+    "battery": "battery baattari batteri charge chaarj chaarju",
+    "mute": "mute myoott",
+    "next": "next nekst",
+    "pause": "pause stop stopp",
+    "up": "up",
+    "down": "down",
+}.items() for word in words.split()}
+_FILLERS = {
+    key(w) for w in (
+        "please", "pls", "onnu", "onn", "oru", "ente", "enikku", "ippo", "ippol", "kurachu", "kurachoode",
+        "ithil", "ath", "athu", "ithu", "app", "application", "website", "site", "page", "poyi", "poyittu",
+        "da", "eda", "hey", "ennu", "ennittu", "the", "my", "a", "an", "for", "me", "is", "ethra", "ethraya",
+        "enthaa", "entha", "ethrayaayi", "aayi", "aanu", "undu", "undo", "nte", "cheythu", "tharu", "tharo", "vendi",
+        "venam", "enna", "nna", "ee", "aa",
+    )
+}
+
+_ENGLISH = [
+    (r"(?:take|grab|get) (?:a |me a )?screen ?shot|screen ?shot(?: this)?", lambda m: Command("screenshot")),
+    (r"(?:set |make |put )?(?:the )?(?:volume|sound) (?:to |at )?(\d{1,3})\s*(?:%|percent)?",
+     lambda m: Command("volume", m[1])),
+    (r"(?:turn |put )?(?:the )?(?:volume|sound) (up|down)", lambda m: Command("volume", m[1].lower())),
+    (r"(?:turn|put) (up|down) (?:the )?(?:volume|sound)", lambda m: Command("volume", m[1].lower())),
+    (r"(increase|raise) (?:the )?(?:volume|sound)|louder", lambda m: Command("volume", "up")),
+    (r"(decrease|lower|reduce) (?:the )?(?:volume|sound)|quieter", lambda m: Command("volume", "down")),
+    (r"(?:mute|unmute)(?: (?:the )?(?:sound|volume|laptop|pc))?", lambda m: Command("mute")),
+    (r"(?:pause|stop|resume|play)(?: (?:the |this )?(?:music|song|video|media|audio))?", lambda m: Command("media", "play")),
+    (r"(?:play )?(?:the )?next (?:song|track|video)|skip(?: (?:this )?(?:song|track))?", lambda m: Command("media", "next")),
+    (r"(?:play )?(?:the )?(?:previous|last) (?:song|track|video)", lambda m: Command("media", "previous")),
+    (r"(?:what(?:'s| is) the |what )?time(?: is it)?(?: now)?|what(?:'s| is) the (?:date|day)(?: today)?", lambda m: Command("time")),
+    (r"(?:what(?:'s| is) (?:my |the )?|how much )?(?:battery|charge)(?: level| percentage| left)?(?: do i have)?(?: is left)?",
+     lambda m: Command("battery")),
+    (r"lock (?:my |the )?(?:pc|laptop|computer|screen)", lambda m: Command("lock")),
+    (r"(?:show (?:me )?(?:the )?desktop|minimi[sz]e (?:all|everything)(?: windows)?)", lambda m: Command("desktop")),
+    (r"(?:open|show)(?: me)? (?:my |the )?(downloads?|documents?|pictures?|photos|music|videos?|desktop)(?: folder)?",
+     lambda m: Command("folder", m[1].lower())),
+    (r"(?:find|locate|where(?:'s| is)) (?:my |the )?(?:file (?:called |named )?)?(?!an? )(.+?)(?: file| pdf| document)?",
+     lambda m: Command("file", m[1])),
+    (r"open (?:my |the )?(?:file (?:called |named )?(.+)|(.+?) file)", lambda m: Command("file", m[1] or m[2])),
+]
+_ENGLISH = [(re.compile(p, re.IGNORECASE), make) for p, make in _ENGLISH]
+_OPEN = re.compile(r"(?:open|launch|start|run|go to|visit)(?: up)? (?:the |my )?(.+?)(?: app| website| site)?", re.IGNORECASE)
+_SEARCH = [
+    re.compile(r"(?:search|look up|google)(?: for)? (?P<q>.+?) (?:on|in) (?P<place>[\w ]+)", re.IGNORECASE),
+    re.compile(r"search (?P<place>\w+) for (?P<q>.+)", re.IGNORECASE),
+    re.compile(r"play (?P<q>.+?) (?:on|in) (?P<place>youtube|spotify)", re.IGNORECASE),
+    re.compile(r"(?:search(?: for)?|google|look up) (?P<q>.+)", re.IGNORECASE),
+]
+_JOIN = re.compile(r"\s*(?:,|\band then\b|\bthen\b|\band\b|\bennittu\b|\bennitt\b|\bpinne\b|എന്നിട്ട്|പിന്നെ)\s*", re.IGNORECASE)
+_HAVING_OPENED = re.compile(r"(?<=\S)\s+(?:th?ura?nn?(?:u|ittu|itt)|തുറന്നിട്ട്|തുറന്ന്)\s+(?=\S)", re.IGNORECASE)
+
+
+def parse(text: str) -> list[Command] | None:
+    """The known commands in a sentence, or None if any part of it needs the AI."""
+    text = text.strip().strip(".?!").strip()
+    if not text:
+        return None
+    split = _HAVING_OPENED.sub(" open, ", text)  # "chrome thurannu infinitykit edukku"
+    whole = _one(text) if split == text else None
+    text = split
+    if whole and (whole.kind != "open" or not _JOIN.search(text)):
+        return [whole]
+    parts = [p for p in _JOIN.split(text) if p and p.strip()]
+    commands = [_one(p.strip()) for p in parts]
+    if not commands or any(c is None for c in commands):
+        return None
+    return commands
+
+
+def _place(word: str) -> str | None:
+    """'youtube', 'youtubil' and 'യൂട്യൂബിൽ' all give 'youtube'."""
+    sound = key(word)
+    for place, others in SEARCHABLE.items():
+        for name in (place, *others):
+            k = key(name)
+            if sound in (k, k + "il", k.rstrip("iu") + "il", k + "i", k + "u"):
+                return place
+    return None
+
+
+_ENGLISH_WORDS = {"open", "search", "play", "music", "song", "volume", "sound", "up", "down", "next", "time", "screenshot",
+                  "file", "folder", "battery", "charge", "mute", "pause", "stop", "do"}
+
+
+def _is_manglish(text: str) -> bool:
+    """True when the last word is a Malayalam one, such as thurakku or cheyyu."""
+    last = text.split()[-1].lower()
+    return has_malayalam(text) or (last not in _ENGLISH_WORDS and _meaning(last) not in (None, "song", "search", "play"))\
+        or last.startswith(("vekk", "vech", "thapp", "thira"))
+
+
+def _one(text: str) -> Command | None:
+    if not _is_manglish(text):
+        for pattern, make in _ENGLISH:
+            if m := pattern.fullmatch(text):
+                return make(m)
+        for pattern in _SEARCH:
+            if m := pattern.fullmatch(text):
+                place = _place(m["place"]) if "place" in pattern.groupindex else "google"
+                if place:
+                    return Command("search", m["q"].strip(), place)
+        if m := _OPEN.fullmatch(text):
+            return Command("open", m[1].strip())
+    return _manglish(text)
+
+
+def _meaning(word: str) -> str | None:
+    sound = key(word)
+    if sound in _EXACT:
+        return _EXACT[sound]
+    return next((meaning for stem, meaning in _STEMS.items() if sound.startswith(stem)), None)
+
+
+_FOLDERS = {key(word): folder for word, folder in {
+    "downloads": "downloads", "download": "downloads", "daunlods": "downloads", "documents": "documents",
+    "pictures": "pictures", "photos": "pictures", "videos": "videos", "music": "music", "desktop": "desktop",
+}.items()}
+
+
+def _manglish(text: str) -> Command | None:
+    """Malayalam word order: the thing comes first and the verb comes last."""
+    words = [w.strip(".,!?-") for w in text.split()]
+    words = [w for w in words if w and key(w) not in _FILLERS]
+    if not words:
+        return None
+    meanings = [_meaning(w) for w in words]
+    has = set(meanings)
+    number = next((w.rstrip("%") for w in words if w.rstrip("%").isdigit()), None)
+
+    if "screenshot" in has and len(words) <= 3:
+        return Command("screenshot")
+    if "volume" in has and len(words) <= 4:
+        if number:
+            return Command("volume", number)
+        for way in ("up", "down"):
+            if way in has:
+                return Command("volume", way)
+        if "mute" in has or "pause" in has:
+            return Command("mute")
+    if has <= {"mute", "do"} and "mute" in has:
+        return Command("mute")
+    if has <= {"song", "next", "play", "do"} and "next" in has:
+        return Command("media", "next")
+    if has <= {"song", "pause", "play", "do"} and has & {"pause", "song"}:
+        return Command("media", "play")
+    if has <= {"time"}:
+        return Command("time")
+    if has <= {"battery"}:
+        return Command("battery")
+
+    verb = meanings[-1]
+    if verb == "do" and len(words) >= 2:  # "open cheyyu", "search cheyyu"
+        words, meanings = words[:-1], meanings[:-1]
+        verb = meanings[-1]
+    thing = words[:-1]
+    if not thing or verb not in ("open", "take", "search", "play", "find"):
+        return None
+
+    if verb in ("search", "play"):
+        place = _place(thing[0])
+        if place:
+            thing = thing[1:]
+        elif verb == "play":
+            place = "youtube"
+        query = " ".join(thing)
+        return Command("search", query, place or "google") if query else None
+    if meanings[len(thing) - 1] == "folder" and len(thing) == 2:
+        folder = _FOLDERS.get(key(thing[0]), romanise(thing[0]).lower())
+        return Command("folder", folder)
+    if meanings[len(thing) - 1] == "file":
+        return Command("file", " ".join(thing[:-1])) if len(thing) > 1 else None
+    if verb == "find":
+        return Command("file", " ".join(thing))
+    if len(thing) > 3:
+        return None  # a long sentence is a task, not the name of an app
+    return Command("open", " ".join(thing))
