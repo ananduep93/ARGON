@@ -27,7 +27,7 @@ def test_a_message_takes_two_questions_and_still_asks_before_sending():
     brain = Planner(plan(("open_app", 0, "chat")), plan(("type", 2, "hi"), ("click", 3, ""), ("done", 0, "Sent.")))
     result = run(brain, laptop, confirm=lambda what, why: asked.append((what, why)) or True)
     assert result.done and laptop.sent == ["hi"] and len(brain.messages) == 2
-    assert asked == [('Click "Send" in "Chats"', 'This may send something to other people.\nIn the box: "hi"')]
+    assert asked == [('Click "Send" in "Chats"', 'This may send something to other people.\nIn the box \'Type a message\': "hi"')]
 
 
 def test_a_no_drops_the_rest_of_the_plan():

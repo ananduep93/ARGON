@@ -56,6 +56,8 @@ _ONE, _EXAMPLES = "Answer with ONE next step as JSON.", RULES.index("\nExamples 
 PLAN_RULES = (RULES[:_EXAMPLES].replace("one small step at a time", "in small steps")
               .replace(_ONE, f"Answer with the next 1 to {MOST_AT_ONCE} steps as JSON.") + """
 How many steps to give:
+- A message box on the screen can belong to someone else's chat. Unless the window's title, its text or the box itself names the right
+  person, click that person first, alone, and look again.
 - Give several steps when you can already see everything they need: type and then press enter, fill in a few boxes, press the keys of a
   calculator, type a message and then click Send.
 - After open_app, open_site, or a click that opens something else, stop there. You can't know the numbers in a window you haven't seen.
@@ -401,8 +403,9 @@ def _written(action: Action, screen: Screen) -> str:
     """What is in the boxes, so a yes to "Send" is a yes to the words that go out."""
     if action.kind != "click":
         return ""
-    boxes = [e.value.strip() for e in screen.elements if e.can_type and e.value.strip() and not e.is_password]
-    return "".join(f'\nIn the box: "{text[:400]}{"…" if len(text) > 400 else ""}"' for text in boxes[:3])
+    boxes = [(e.name, e.value.strip()) for e in screen.elements if e.can_type and e.value.strip() and not e.is_password]
+    return "".join(f'\nIn the box{f" {name[:60]!r}" if name else ""}: "{text[:400]}{"…" if len(text) > 400 else ""}"'
+                   for name, text in boxes[:3])
 
 
 def _where(screen: Screen) -> str:

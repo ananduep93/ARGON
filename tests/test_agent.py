@@ -94,7 +94,7 @@ def test_sends_only_after_a_yes():
     brain = Script(step("open_app", text="chat"), step("type", 2, "hi"), step("click", 3), step("done", text="Sent."))
     result = run(brain, laptop, confirm=lambda what, why: asked.append((what, why)) or True)
     assert result.done and laptop.sent == ["hi"]
-    assert asked == [('Click "Send" in "Chats"', 'This may send something to other people.\nIn the box: "hi"')]
+    assert asked == [('Click "Send" in "Chats"', 'This may send something to other people.\nIn the box \'Type a message\': "hi"')]
 
 
 def test_a_no_ends_the_task_with_nothing_sent():
