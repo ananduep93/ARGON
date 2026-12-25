@@ -47,7 +47,12 @@ class WindowsLaptop:
     def screen(self) -> Screen:
         self._front = windows.in_front()
         self._focus()
-        return self.reader.read(self._front)
+        for _ in range(3):  # an app that is busy redrawing can answer with nothing at all
+            screen = self.reader.read(self._front)
+            if screen.elements or screen.texts:
+                break
+            time.sleep(0.25)
+        return screen
 
     def picture(self) -> bytes:
         from PIL import ImageGrab
